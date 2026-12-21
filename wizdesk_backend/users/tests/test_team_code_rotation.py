@@ -49,7 +49,7 @@ class TeamCodeRotationTests(TestCase):
             {"email": "new2@example.com", "password": "OceanWaves!2031", "name": "New Member", "team_code": new_code},
             format="json",
         )
-        self.assertEqual(current.status_code, 201)
+        self.assertEqual(current.status_code, 202)
 
     def test_member_and_stale_code_cannot_rotate(self):
         path = "/api/auth/team/JOIN01/rotate-code/"

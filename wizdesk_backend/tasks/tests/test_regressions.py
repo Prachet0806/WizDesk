@@ -150,6 +150,7 @@ class RegressionTests(TestCase):
             f"/api/tasks/{original['id']}/",
             {
                 "title": "Must roll back",
+                "expected_updated_at": original["updated_at"],
                 "status": "completed",
                 "subtasks": [
                     {
@@ -172,6 +173,7 @@ class RegressionTests(TestCase):
                     f"/api/tasks/{original['id']}/",
                     {
                         "title": "Must roll back",
+                        "expected_updated_at": original["updated_at"],
                         "subtasks": [
                             {"id": original["subtasks"][0]["id"], "title": "Must roll back"}
                         ],
@@ -190,7 +192,9 @@ class RegressionTests(TestCase):
             ).exists()
         )
         response = self.client.put(
-            f"/api/tasks/{original['id']}/", {"title": "Edited"}, format="json"
+            f"/api/tasks/{original['id']}/",
+            {"title": "Edited", "expected_updated_at": original["updated_at"]},
+            format="json",
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
@@ -206,11 +210,18 @@ class RegressionTests(TestCase):
         url = f"/api/tasks/{first['id']}/"
         response = self.client.put(
             url,
-            {"subtasks": [{"id": second["subtasks"][0]["id"], "title": "Foreign"}]},
+            {
+                "expected_updated_at": first["updated_at"],
+                "subtasks": [{"id": second["subtasks"][0]["id"], "title": "Foreign"}],
+            },
             format="json",
         )
         self.assertEqual(response.status_code, 400)
-        self.client.put(url, {"title": "Changed"}, format="json")
+        self.client.put(
+            url,
+            {"title": "Changed", "expected_updated_at": first["updated_at"]},
+            format="json",
+        )
         response = self.client.put(
             url,
             {"title": "Stale", "expected_updated_at": first["updated_at"]},
@@ -219,12 +230,23 @@ class RegressionTests(TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(Task.objects.get(pk=first["id"]).title, "Changed")
 
+    def test_task_edit_requires_revision_for_put_and_patch(self):
+        original = self.task([{"title": "Keep"}])
+        url = f"/api/tasks/{original['id']}/"
+        for method in (self.client.put, self.client.patch):
+            response = method(url, {"title": "Unchecked"}, format="json")
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("expected_updated_at", response.data)
+        self.assertEqual(Task.objects.get(pk=original["id"]).title, "Original")
+        self.assertFalse(AuditEvent.objects.filter(action="task.updated").exists())
+
     def test_unknown_priority_preserves_existing_child_priority(self):
         original = self.task([{"title": "S", "priority": "high"}])
         response = self.client.put(
             f"/api/tasks/{original['id']}/",
             {
                 "priority": "low",
+                "expected_updated_at": original["updated_at"],
                 "subtasks": [
                     {"id": original["subtasks"][0]["id"], "priority": "unknown"}
                 ],
@@ -250,7 +272,11 @@ class RegressionTests(TestCase):
         original = self.task([{"title": "S"}])
         self.client.put(
             f"/api/tasks/{original['id']}/",
-            {"status": "archived", "subtasks": [{"title": "New"}]},
+            {
+                "status": "archived",
+                "expected_updated_at": original["updated_at"],
+                "subtasks": [{"title": "New"}],
+            },
             format="json",
         )
         self.assertEqual(Task.objects.get().status, Task.Status.ARCHIVED)

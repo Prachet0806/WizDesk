@@ -426,14 +426,8 @@
 
 
                 <div id="successMessage" class="success-message">
-                    <h3>Registration Successful</h3>
-                    <p>Your team has been created successfully.</p>
-                    <p><strong>Team Code: <span id="generatedTeamCode" class="team-code"></span></strong></p>
-
-                    <!-- Email Status Display -->
-                    <div id="emailStatus" class="email-status"></div>
-
-                    <p style="font-size: 0.9rem; margin-bottom: 20px;">Please save this team code and share it with your team members.</p>
+                    <h3>Registration request received</h3>
+                    <p>If your account was created, sign in with the password you entered. Your team code is available on the leader dashboard.</p>
                     <button onclick="window.location.href='index.html'" class="btn-primary">Go to login</button>
                 </div>
 
@@ -636,9 +630,9 @@
                     throw new Error(sendResult.error || 'Failed to initialize registration');
                 }
 
-                // Verification ON HOLD: backend may complete registration in one step
-                if (sendResult.verificationSkipped && sendResult.teamCode) {
-                    completeRegistration(sendResult);
+                if (sendResult.verificationSkipped) {
+                    leaderRegisterForm.style.display = 'none';
+                    successMessage.style.display = 'block';
                     return;
                 }
 
@@ -660,29 +654,6 @@
                 createTeamBtn.classList.remove('loading');
                 validateForm();
             }
-        }
-
-        // Complete registration display
-        function completeRegistration(result) {
-            leaderRegisterForm.style.display = 'none';
-            successMessage.style.display = 'block';
-            document.getElementById('generatedTeamCode').textContent = result.teamCode;
-
-            // Show email status if applicable, otherwise hide
-            const emailStatus = document.getElementById('emailStatus');
-            emailStatus.textContent = '';
-            const statusDiv = document.createElement('div');
-            if (result.emailSent && result.emailMethod === 'email') {
-                statusDiv.className = 'email-success';
-                statusDiv.appendChild(document.createTextNode('Team code has been sent to your email address: '));
-                const strong = document.createElement('strong');
-                strong.textContent = (result.user && result.user.email) || '';
-                statusDiv.appendChild(strong);
-            } else {
-                statusDiv.className = 'email-warning';
-                statusDiv.textContent = 'Registration complete. Please save your team code above.';
-            }
-            emailStatus.appendChild(statusDiv);
         }
 
         // Event Listeners

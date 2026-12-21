@@ -445,14 +445,8 @@
 
 
                 <div id="successMessage" class="success-message">
-                    <h3>Registration Successful</h3>
-                    <p>Your request has been submitted. Sign in after your team leader approves your membership.</p>
-                    <div class="team-info">
-                        <p><strong>Team:</strong> <span id="successTeamName"></span></p>
-                        <p><strong>Status:</strong> Pending Leader Approval</p>
-                    </div>
-                    <p>Your request is available for your team leader to review.</p>
-                    <p>Sign in after your team leader approves your membership.</p>
+                    <h3>Registration request received</h3>
+                    <p>If your account was created, your team leader must approve your membership before you can sign in.</p>
                     <button onclick="window.location.href='index.html'" class="btn-primary">Go to login</button>
                 </div>
 
@@ -478,7 +472,6 @@
         // DOM Elements
         const memberRegisterForm = document.getElementById('memberRegisterForm');
         const successMessage = document.getElementById('successMessage');
-        const successTeamName = document.getElementById('successTeamName');
         const registerBtn = document.getElementById('registerBtn');
         const passwordInput = document.getElementById('memberPassword');
         const confirmPasswordInput = document.getElementById('confirmPassword');
@@ -657,9 +650,9 @@
                     throw new Error(sendResult.error || 'Failed to initialize registration');
                 }
 
-                // Verification ON HOLD: backend completes in one step
                 if (sendResult.verificationSkipped) {
-                    completeRegistration(sendResult);
+                    memberRegisterForm.style.display = 'none';
+                    successMessage.style.display = 'block';
                     return;
                 }
 
@@ -680,15 +673,6 @@
                 registerBtn.disabled = false;
                 registerBtn.classList.remove('loading');
                 validateForm();
-            }
-        }
-
-        // Complete registration display
-        function completeRegistration(result) {
-            memberRegisterForm.style.display = 'none';
-            successMessage.style.display = 'block';
-            if (result.teamName) {
-                successTeamName.textContent = result.teamName;
             }
         }
 

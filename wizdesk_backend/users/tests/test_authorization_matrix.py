@@ -65,7 +65,11 @@ class AuthorizationMatrixTests(TestCase):
                 self.assertEqual(client.get(task_url).status_code, expected[0])
                 self.assertEqual(client.get(child_url).status_code, expected[0])
                 self.assertEqual(
-                    client.put(task_url, {"title": "Attempt"}, format="json").status_code,
+                    client.put(
+                        task_url,
+                        {"title": "Attempt", "expected_updated_at": self.task.updated_at.isoformat()},
+                        format="json",
+                    ).status_code,
                     expected[1],
                 )
                 self.assertEqual(
@@ -137,7 +141,7 @@ class AuthorizationMatrixTests(TestCase):
             },
             format="json",
         )
-        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.status_code, 202, response.data)
         joined = User.objects.get(email="new-member@example.com")
         self.assertEqual(joined.status, User.Status.PENDING)
         self.assertEqual(self.client_for(joined).get("/api/auth/me/").status_code, 401)

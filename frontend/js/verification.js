@@ -9,7 +9,7 @@
     try {
       const config = await fetch('/api/auth/config/').then(r => r.json());
       verificationRequired = config.verificationRequired !== false;
-      if (banner) banner.textContent = verificationRequired ? 'Verify your email to complete registration.' : 'Registration completes immediately; no email step is required.';
+      if (banner) banner.textContent = verificationRequired ? 'Verify your email to complete registration.' : 'If registration is accepted, sign in to continue. New members need leader approval.';
     } catch (_) {if (banner) banner.textContent = 'Register your account to continue.';}
     const params = new URLSearchParams(location.search);
     const hasVerificationLink = params.has('token') || params.has('uid');

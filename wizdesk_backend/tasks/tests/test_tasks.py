@@ -98,13 +98,21 @@ class TaskCRUDTests(TransactionTestCase):
     def test_task_detail_put_member_blocked(self):
         r = self.lc.post("/api/tasks/", {"title": "T1"}, format="json")
         task_id = r.data["id"]
-        r = self.mc.put(f"/api/tasks/{task_id}/", {"title": "Hax"}, format="json")
+        r = self.mc.put(
+            f"/api/tasks/{task_id}/",
+            {"title": "Hax", "expected_updated_at": r.data["updated_at"]},
+            format="json",
+        )
         self.assertEqual(r.status_code, 403)
 
     def test_task_detail_put_leader_updates_priority(self):
         r = self.lc.post("/api/tasks/", {"title": "T1"}, format="json")
         task_id = r.data["id"]
-        r = self.lc.put(f"/api/tasks/{task_id}/", {"priority": "low"}, format="json")
+        r = self.lc.put(
+            f"/api/tasks/{task_id}/",
+            {"priority": "low", "expected_updated_at": r.data["updated_at"]},
+            format="json",
+        )
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.data["task"]["priority"], "low")
 

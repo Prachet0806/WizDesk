@@ -106,12 +106,14 @@ def save_task(actor, values, task_id=None):
     children = values.pop("subtasks", [])
     deleted = values.pop("deleted_subtask_ids", [])
     expected = values.pop("expected_updated_at", None)
+    if task_id and expected is None:
+        raise ValidationError({"expected_updated_at": "Task revision is required for updates."})
     lock_assignees(children, actor.team)
     if task_id:
         task = get_object_or_404(
             Task.objects.select_for_update(), pk=task_id, team=actor.team
         )
-        if expected is not None and task.updated_at != expected:
+        if task.updated_at != expected:
             raise Conflict()
         known = set(task.subtasks.values_list("pk", flat=True))
         referenced = set(deleted) | {s["id"] for s in children if s.get("id")}

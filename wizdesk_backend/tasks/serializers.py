@@ -184,6 +184,10 @@ class TaskInputSerializer(serializers.Serializer):
     )
 
     def validate(self, attrs):
+        if self.context.get("updating") and "expected_updated_at" not in attrs:
+            raise serializers.ValidationError(
+                {"expected_updated_at": "Task revision is required for updates."}
+            )
         if not self.context.get("updating") and not attrs.get("title"):
             raise serializers.ValidationError({"title": "Task title is required."})
         if not self.context.get("updating") and (

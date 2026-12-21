@@ -224,12 +224,20 @@ class RegistrationView(PublicView):
             "emailMethod": "email",
             "emailSent": None,
         }
+        accepted_without_email = {
+            "message": (
+                "If registration succeeded, sign in with the password you entered. "
+                "New members need leader approval."
+            ),
+            "verificationSkipped": True,
+            "emailSent": False,
+            "emailMethod": "none",
+        }
+        accepted = generic if settings.EMAIL_VERIFICATION_REQUIRED else accepted_without_email
         try:
             with transaction.atomic():
                 if User.objects.filter(email__iexact=data["email"]).exists():
-                    if settings.EMAIL_VERIFICATION_REQUIRED:
-                        return Response(generic, status=202)
-                    raise ValidationError("Registration unavailable. Try signing in.")
+                    return Response(accepted, status=202)
                 user = User.objects.create_user(
                     username=secrets.token_hex(16),
                     email=data["email"],
@@ -245,27 +253,13 @@ class RegistrationView(PublicView):
                 )
                 if settings.EMAIL_VERIFICATION_REQUIRED:
                     transaction.on_commit(lambda: _send_verification_email(user))
-                    return Response(generic, status=202)
-                if self.role == User.Role.LEADER:
+                elif self.role == User.Role.LEADER:
                     user.team = create_team(user)
                     user.save(update_fields=["team"])
-                return Response(
-                    {
-                        "message": "Registration complete.",
-                        "verificationSkipped": True,
-                        "teamCode": user.team.code,
-                        "teamName": user.team.name,
-                        "emailSent": False,
-                        "emailMethod": "none",
-                        "user": UserSerializer(user).data,
-                    },
-                    status=201,
-                )
+                return Response(accepted, status=202)
         except IntegrityError:
             if User.objects.filter(email__iexact=data["email"]).exists():
-                if settings.EMAIL_VERIFICATION_REQUIRED:
-                    return Response(generic, status=202)
-                raise ValidationError("Registration unavailable. Try signing in.")
+                return Response(accepted, status=202)
             raise
 
 
