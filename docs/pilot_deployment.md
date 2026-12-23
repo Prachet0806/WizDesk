@@ -59,7 +59,7 @@ The web service has an ephemeral filesystem. Do not store user uploads or SQLite
 
 ## Pre-demo checks
 
-1. Confirm the intended frontend changes and `frontend/css/redesign.css` are committed.
+1. Confirm the intended frontend changes are committed.
 2. Review successful CI checks for the selected commit, including backend SQLite/Postgres, browser, frontend, and Docker jobs.
 3. Configure the Render and Neon variables above and wait for the first deploy and startup migration to finish.
 4. Run `python scripts/smoke_deployment.py --base-url https://<service>.onrender.com`.

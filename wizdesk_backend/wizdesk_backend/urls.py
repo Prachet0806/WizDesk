@@ -31,52 +31,27 @@ def handler404(request, exception):
     return render(request, "404.html", status=404)
 
 
+def page(template, screen=None):
+    return TemplateView.as_view(template_name=template, extra_context={"screen": screen})
+
+
 urlpatterns = [
     # Health and readiness probes for the deployment platform.
     path("health/", LivenessView.as_view(), name="health"),
     path("ready/", HealthCheckView.as_view(), name="ready"),
     path("api/auth/csrf/", CsrfCookieView.as_view(), name="csrf-cookie"),
-    # Static Frontend Routes (Priority)
-    path("", TemplateView.as_view(template_name="index.html"), name="index"),
-    path("index.html", TemplateView.as_view(template_name="index.html")),
-    path("reset-password/", TemplateView.as_view(template_name="reset-password.html"), name="reset_password"),
-    path("reset-password.html", TemplateView.as_view(template_name="reset-password.html")),
-    path(
-        "leader-dashboard/",
-        TemplateView.as_view(template_name="leader-dashboard.html"),
-        name="leader_dashboard",
-    ),
-    path(
-        "leader-dashboard.html",
-        TemplateView.as_view(template_name="leader-dashboard.html"),
-    ),
-    path(
-        "member-dashboard/",
-        TemplateView.as_view(template_name="member-dashboard.html"),
-        name="member_dashboard",
-    ),
-    path(
-        "member-dashboard.html",
-        TemplateView.as_view(template_name="member-dashboard.html"),
-    ),
-    path(
-        "register-leader/",
-        TemplateView.as_view(template_name="register-leader.html"),
-        name="register_leader",
-    ),
-    path(
-        "register-leader.html",
-        TemplateView.as_view(template_name="register-leader.html"),
-    ),
-    path(
-        "member-register/",
-        TemplateView.as_view(template_name="member-register.html"),
-        name="member_register",
-    ),
-    path(
-        "member-register.html",
-        TemplateView.as_view(template_name="member-register.html"),
-    ),
+    path("", page("index.html", "login"), name="index"),
+    path("index.html", page("index.html", "login")),
+    path("reset-password/", page("index.html", "reset"), name="reset_password"),
+    path("reset-password.html", page("index.html", "reset")),
+    path("register-leader/", page("index.html", "create"), name="register_leader"),
+    path("register-leader.html", page("index.html", "create")),
+    path("member-register/", page("index.html", "join"), name="member_register"),
+    path("member-register.html", page("index.html", "join")),
+    path("leader-dashboard/", page("leader-dashboard.html"), name="leader_dashboard"),
+    path("leader-dashboard.html", page("leader-dashboard.html")),
+    path("member-dashboard/", page("member-dashboard.html"), name="member_dashboard"),
+    path("member-dashboard.html", page("member-dashboard.html")),
     # API Routes
     path("admin/", admin.site.urls),
     path("api/auth/", include("users.urls")),

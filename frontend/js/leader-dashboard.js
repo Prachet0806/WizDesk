@@ -1,2057 +1,300 @@
+/* The team leader's screens: Overview, Tasks, People, Performance. Uses desk.js. */
+'use strict';
+const screens = {overview: 'Overview', tasks: 'Tasks', people: 'People', performance: 'Performance'};
+Object.assign(picked, {tasks: 'active', people: 'team'});
+let members = [], pending = [], rejected = [], transfers = [];
 
-        let editingTaskSnapshot = null;
-        let teamMembers = [];
-        let allTasks = [];
-        let pendingRequests = [];
-        let rejectedMembers = [];
-        let memberPerformanceData = [];
-        let selectedMembers = [];
-        let lastCompletedTaskIds = new Set();
-        let lastActiveTaskIds = new Set();
-        let lastSubtaskStatuses = {};
-
-        function checkTaskUpdates(tasks) {
-            tasks.forEach(task => {
-                if (task.subtasks) {
-                    task.subtasks.forEach(subtask => {
-                        const oldStatus = lastSubtaskStatuses[subtask.id];
-                        
-                        // Check for ANY status change
-                        if (oldStatus && oldStatus !== subtask.status) {
-                            if (!isInitialLoad) {
-                                const memberName = subtask.assigned_to_details?.name || subtask.assigned_to_name || 'A team member';
-                                const title = 'Task Status Update';
-                                const msg = `${escapeHtml(memberName)} updated "${escapeHtml(subtask.title)}" to ${escapeHtml(subtask.status.replace('_', ' '))}.`;
-                                showToastNotification(title, msg, 'status');
-                            }
-                        }
-                        
-                        // Legacy completion/active checks for sidebar badges
-                        const sStatus = subtask.status;
-                        const sProgress = subtask.progress;
-                        
-                        if (sStatus === 'completed' || sProgress === 'completed') {
-                            if (!lastCompletedTaskIds.has(subtask.id)) {
-                                if (!isInitialLoad && document.getElementById('completed-tasks').style.display !== 'block') {
-                                    document.getElementById('completedTasksBadge').style.display = 'inline-block';
-                                }
-                                lastCompletedTaskIds.add(subtask.id);
-                            }
-                        }
-                        
-                        lastSubtaskStatuses[subtask.id] = subtask.status;
-                    });
-                }
-            });
-        }
-
-        // AUTHENTICATION CHECK
-        document.addEventListener('DOMContentLoaded', async function() {
-            try {
-                currentUser = await WizDeskAPI.initialize('leader');
-                if (!currentUser) return;
-            loadNotifications();
-            updateNotifUI();
-            initializeDashboard();
-            await loadTeamData();
-            WizDeskAPI.poll(async () => {
-                await refreshCurrentUser('leader');
-                await loadTeamData();
-                if (document.getElementById('performance').style.display !== 'none') await loadPerformanceData(true);
-            });
-            } catch (error) {showMessage(error.message, 'error');}
-        });
-
-        function showTab(tabId) {
-            // Hide all tabs
-            document.querySelectorAll('.tab-content').forEach(tab => {
-                tab.style.display = 'none';
-            });
-            document.querySelectorAll('.sidebar-item').forEach(li => {
-                li.classList.remove('active');
-            });
-            
-            // Show selected tab
-            document.getElementById(tabId).style.display = 'block';
-            updateYellowDots();
-            document.querySelector(`[data-tab="${tabId}"]`).classList.add('active');
-
-            // Hide notification badge if present
-            if (tabId === 'active-tasks') {
-                document.getElementById('activeTasksBadge').style.display = 'none';
-            } else if (tabId === 'completed-tasks') {
-                document.getElementById('completedTasksBadge').style.display = 'none';
-            }
-            
-            // Load specific data for tabs
-            switch(tabId) {
-                case 'approval-requests':
-                    loadApprovalRequests();
-                    break;
-                case 'tasks':
-                    loadAllTasksForManagement();
-                    break;
-                case 'members':
-                    loadAllTeamMembers();
-                    break;
-                case 'rejected-members':
-                    loadRejectedMembers();
-                    break;
-                case 'active-tasks':
-                    loadTasksByStatus('active');
-                    break;
-                case 'completed-tasks':
-                    loadTasksByStatus('completed');
-                    break;
-                case 'performance':
-                    loadPerformanceData();
-                    break;
-            }
-        }
-
-        function initializeDashboard() {
-            document.getElementById('userName').textContent = currentUser.name;
-            const sidebarName = document.getElementById('sidebarUserName');
-            if (sidebarName) sidebarName.textContent = currentUser.name;
-            const sidebarAvatar = document.getElementById('sidebarAvatar');
-            if (sidebarAvatar && currentUser.name) sidebarAvatar.textContent = currentUser.name.charAt(0).toUpperCase();
-            document.getElementById('teamCodeDisplay').textContent = currentUser.team_code;
-            document.getElementById('rotateTeamCodeBtn').addEventListener('click', () => {
-                showConfirmModal('Rotate join code', 'The current code will stop accepting new requests. Share the new code with invited members.', rotateTeamCode);
-            });
-
-            // Navigation (V2 sidebar-item anchors)
-            document.querySelectorAll('.sidebar-item').forEach(item => {
-                item.addEventListener('click', function(e) {
-                    e.preventDefault();
-                    const tabId = this.getAttribute('data-tab');
-                    showTab(tabId);
-                });
-            });
-
-          // Logout
-document.getElementById('logoutBtn').addEventListener('click', function() {
-    showLogoutConfirmation();
-});
-
-function showLogoutConfirmation() {
-    // Create confirmation modal
-    const modal = document.createElement('div');
-    modal.className = 'modal';
-    modal.style.display = 'flex';
-    modal.innerHTML = `
-        <div class="modal-content" style="max-width: 400px;">
-            <div class="modal-header">
-                <h3>Confirm Logout</h3>
-            </div>
-            <div class="modal-body">
-                <p>Are you sure you want to logout?</p>
-            </div>
-            <div class="modal-footer" style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 20px;">
-                <button class="btn btn-outline" id="cancelLogout">Cancel</button>
-                <button class="btn btn-danger" id="confirmLogout">Logout</button>
-            </div>
-        </div>
-    `;
-    
-    document.body.appendChild(modal);
-    
-    // Add event listeners
-    document.getElementById('cancelLogout').addEventListener('click', function() {
-        document.body.removeChild(modal);
-    });
-    
-    document.getElementById('confirmLogout').addEventListener('click', function() {
-        WizDeskAPI.logout().catch(console.error);
-    });
-    
-    // Close modal when clicking outside
-    modal.addEventListener('click', function(e) {
-        if (e.target === modal) {
-            document.body.removeChild(modal);
-        }
-    });
+async function load() {
+  const turn = ++loads, code = encodeURIComponent(user.team_code);
+  const lists = await Promise.all([
+    call(`/tasks/team/${code}/`), call(`/auth/team/${code}/all-members/`), call(`/auth/team/${code}/pending-requests/`),
+    call(`/auth/team/${code}/rejected-members/`), call('/auth/transfer/pending/'),
+  ]);
+  if (turn !== loads) return;
+  [allTasks, members, pending, rejected, transfers] = lists;
+  members = members.filter((person) => person.role === 'MEMBER');
+  draw();
 }
 
-            // Performance search functionality
-            document.getElementById('performanceSearch').addEventListener('input', function() {
-                filterPerformanceData();
-            });
-
-            // Performance filter functionality
-            document.querySelectorAll('.performance-filters .performance-filter-btn').forEach(btn => {
-                btn.addEventListener('click', function() {
-                    document.querySelectorAll('.performance-filters .performance-filter-btn').forEach(b => {
-                        b.classList.remove('active');
-                    });
-                    this.classList.add('active');
-                    filterPerformanceData();
-                });
-            });
-        }
-
-        async function rotateTeamCode() {
-            const previousCode = currentUser.team_code;
-            try {
-                const response = await fetch(`${API_BASE}/auth/team/${encodeURIComponent(previousCode)}/rotate-code/`, { method: 'POST' });
-                const data = await response.json();
-                if (!response.ok) throw new Error(data.error || 'Could not rotate the join code.');
-                currentUser.team_code = data.team_code;
-                localStorage.setItem('user', JSON.stringify(currentUser));
-                document.getElementById('teamCodeDisplay').textContent = data.team_code;
-                showMessage('Join code rotated. Share the new code with members.');
-            } catch (error) {
-                showMessage(error.message, 'error');
-            }
-        }
-
-        async function loadTeamData() {
-            try {
-                // Load team members (only approved)
-                const membersResponse = await fetch(`${API_BASE}/auth/team/${currentUser.team_code}/all-members/`);
-                if (membersResponse.ok) {
-                    teamMembers = await membersResponse.json();
-                } else {
-                    console.error('Failed to load team members');
-                    teamMembers = [];
-                }
-                
-                // Load pending requests
-                await loadPendingRequests();
-                
-                // Load rejected members
-                await loadRejectedMembers();
-                
-                // Load tasks
-                await loadTasks();
-                
-                // Load transfer requests
-                await loadTransferRequests();
-                
-                updateDashboardStats();
-                
-            } catch (error) {
-                console.error('Error loading team data:', error);
-                showMessage('Failed to load team data', 'error');
-            }
-        }
-
-        async function loadPendingRequests() {
-            try {
-                const response = await fetch(`${API_BASE}/auth/team/${currentUser.team_code}/pending-requests/`);
-                if (response.ok) {
-                    const data = await response.json();
-                    
-                    // Check for new requests
-                    const hasNew = data.some(r => !pendingRequests.find(pr => pr.id === r.id));
-                    if (!isInitialLoad && hasNew) {
-                        const newRequests = data.filter(r => !pendingRequests.find(pr => pr.id === r.id));
-                        newRequests.forEach(r => {
-                            showToastNotification('New Member Request', `${r.name} requested to join.`, 'request');
-                        });
-                    }
-                    
-                    pendingRequests = data;
-                    updatePendingRequestsBadge();
-                    updateYellowDots();
-                } else {
-                    console.error('Failed to load pending requests');
-                    pendingRequests = [];
-                }
-            } catch (error) {
-                console.error('Error loading pending requests:', error);
-                pendingRequests = [];
-            }
-        }
-
-        async function loadRejectedMembers() {
-            try {
-                const response = await fetch(`${API_BASE}/auth/team/${currentUser.team_code}/rejected-members/`);
-                if (response.ok) {
-                    rejectedMembers = await response.json();
-                    updateRejectedMembersDisplay();
-                } else {
-                    console.error('Failed to load rejected members');
-                    rejectedMembers = [];
-                    updateRejectedMembersDisplay();
-                }
-            } catch (error) {
-                console.error('Error loading rejected members:', error);
-                rejectedMembers = [];
-                updateRejectedMembersDisplay();
-            }
-        }
-
-        function updatePendingRequestsBadge() {
-            const badge = document.getElementById('pendingRequestsBadge');
-            const stat = document.getElementById('pendingRequests');
-            
-            if (pendingRequests.length > 0) {
-                badge.textContent = pendingRequests.length;
-                badge.style.display = 'block';
-                stat.textContent = pendingRequests.length;
-            } else {
-                badge.style.display = 'none';
-                stat.textContent = '0';
-            }
-        }
-
-        async function loadTasks() {
-            try {
-                const response = await fetch(`${API_BASE}/tasks/team/${currentUser.team_code}/`);
-                if (response.ok) {
-                    let data = await response.json();
-                    allTasks = data.results || data;
-                    checkTaskUpdates(allTasks);
-                    isInitialLoad = false;
-                    displayRecentTasks();
-                    updateYellowDots();
-                    updateTaskDisplays();
-                } else {
-                    console.error('Failed to load tasks');
-                    allTasks = [];
-                }
-            } catch (error) {
-                console.error('Error loading tasks:', error);
-                showMessage('Failed to load tasks', 'error');
-                allTasks = [];
-            }
-        }
-
-        function displayRecentTasks() {
-            const container = document.getElementById('recentTasksList');
-            
-            if (allTasks.length === 0) {
-                container.innerHTML = `
-                    <div class="empty-state">
-                        <div class="icon"><i data-lucide="inbox"></i></div>
-                        <h3>No Tasks Yet</h3>
-                        <p>Create your first task to get started</p>
-                        <button class="btn btn-primary" onclick="showCreateTaskModal()" style="margin-top: 15px;">
-                            Create First Task
-                        </button>
-                    </div>
-                `;
-                return;
-            }
-
-            const recentTasks = allTasks.slice(0, 5);
-            container.innerHTML = recentTasks.map(task => `
-                <div class="task-card" onclick="showTaskDetail('${task.id}')" style="cursor: pointer;">
-                    <div class="task-header">
-                        <div>
-                            <div class="task-title">${escapeHtml(task.title)}</div>
-                            <div class="task-description">${escapeHtml(task.description || 'No description provided')}</div>
-                        </div>
-                        <span class="status-badge ${getTaskStatusClass(task)}">${getTaskStatusText(task)}</span>
-                    </div>
-                    <div class="progress-section">
-                        <div class="progress-info">
-                            <span>Progress</span>
-                            <span>${calculateProgress(task)}%</span>
-                        </div>
-                        <div class="progress-bar">
-                            <div class="progress" style="width: ${calculateProgress(task)}%"></div>
-                        </div>
-                    </div>
-                    <div class="task-meta">
-                        <div>
-                            <span style="color: #666; font-size: 0.9rem;">
-                                ${task.subtasks.length} subtasks • Created by ${task.created_by_name}
-                            </span>
-                        </div>
-                        <div class="task-actions">
-                            <button class="btn btn-sm btn-primary" onclick="event.stopPropagation(); editTask('${task.id}')">Edit</button>
-                            <button class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteTask('${task.id}')">Delete</button>
-                        </div>
-                    </div>
-                </div>
-            `).join('');
-        }
-
-        function calculateProgress(task) {
-            if (task.subtasks.length === 0) return task.status === 'completed' ? 100 : 0;
-            // Parent completion is derived from progress on the server. Use the
-            // same field here so a stale subtask status cannot display 100%.
-            const completed = task.subtasks.filter(st => st.progress === 'completed').length;
-            if (completed === task.subtasks.length) return 100;
-            return Math.min(99, Math.round((completed / task.subtasks.length) * 100));
-        }
-
-        function displayTaskStatus(task) {
-            if (task.status === 'archived' || !task.subtasks?.length) return task.status;
-            return task.subtasks.every(st => st.progress === 'completed') ? 'completed' : 'active';
-        }
-
-        function updateDashboardStats() {
-            document.getElementById('totalTasks').textContent = allTasks.length;
-            
-            const activeTasks = allTasks.filter(task => displayTaskStatus(task) === 'active').length;
-            document.getElementById('activeTasks').textContent = activeTasks;
-            
-            document.getElementById('teamMembers').textContent = teamMembers.length;
-            
-            const completedTasks = allTasks.filter(task => displayTaskStatus(task) === 'completed').length;
-            document.getElementById('completedTasks').textContent = completedTasks;
-        }
-
-        // LIVE TASK DELETION FUNCTIONS
-        async function deleteTask(taskId) {
-            if (!confirm('Are you sure you want to delete this task? This will also delete all subtasks.')) {
-                return;
-            }
-
-            try {
-                const response = await fetch(`${API_BASE}/tasks/${taskId}/`, {
-                    method: 'DELETE',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ userId: currentUser.id })
-                });
-
-                const result = await response.json();
-
-                if (response.ok) {
-                    showMessage('Task deleted successfully!', 'success');
-                    // Remove task from local array immediately
-                    allTasks = allTasks.filter(task => task.id !== taskId);
-                    // Update all displays immediately
-                    updateTaskDisplays();
-                } else {
-                    showMessage(result.error, 'error');
-                }
-            } catch (error) {
-                console.error('Error deleting task:', error);
-                showMessage('Failed to delete task', 'error');
-            }
-        }
-
-        async function deleteTaskFromEdit() {
-            const taskId = document.getElementById('editTaskId').value;
-            
-            if (!confirm('Are you sure you want to delete this task? This will also delete all subtasks.')) {
-                return;
-            }
-
-            try {
-                const response = await fetch(`${API_BASE}/tasks/${taskId}/`, {
-                    method: 'DELETE',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ userId: currentUser.id })
-                });
-
-                const result = await response.json();
-
-                if (response.ok) {
-                    showMessage('Task deleted successfully!', 'success');
-                    closeModal('editTaskModal');
-                    // Remove task from local array immediately
-                    allTasks = allTasks.filter(task => task.id !== taskId);
-                    // Update all displays immediately
-                    updateTaskDisplays();
-                } else {
-                    showMessage(result.error, 'error');
-                }
-            } catch (error) {
-                console.error('Error deleting task:', error);
-                showMessage('Failed to delete task', 'error');
-            }
-        }
-
-        function updateTaskDisplays() {
-            // Update dashboard stats
-            updateDashboardStats();
-            
-            // Update recent tasks
-            displayRecentTasks();
-            
-            // Update task management view if it's currently active
-            const tasksTab = document.getElementById('tasks');
-            if (tasksTab.style.display !== 'none') {
-                applyTaskSort();
-            }
-            
-            // Update active tasks view if it's currently active
-            const activeTasksTab = document.getElementById('active-tasks');
-            if (activeTasksTab.style.display !== 'none') {
-                const activeTasks = allTasks.filter(task => displayTaskStatus(task) === 'active');
-                displayFilteredTasks(document.getElementById('activeTasksList'), activeTasks, 'active');
-            }
-            
-            // Update completed tasks view if it's currently active
-            const completedTasksTab = document.getElementById('completed-tasks');
-            if (completedTasksTab.style.display !== 'none') {
-                const completedTasks = allTasks.filter(task => displayTaskStatus(task) === 'completed');
-                displayFilteredTasks(document.getElementById('completedTasksList'), completedTasks, 'completed');
-            }
-        }
-
-        // Approval Requests Functions
-        async function loadApprovalRequests() {
-            loadTransferRequests();
-            const container = document.getElementById('approvalRequestsList');
-            
-            if (pendingRequests.length === 0) {
-                container.innerHTML = `
-                    <div class="empty-state">
-                        <div class="icon"><i data-lucide="check-circle-2"></i></div>
-                        <h3>No Pending Requests</h3>
-                        <p>All member requests have been processed</p>
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = pendingRequests.map(request => `
-                <div class="request-card" id="request-${request.id}">
-                    <div class="request-header">
-                        <div class="request-info">
-                            <div class="request-name">${escapeHtml(request.name)}</div>
-                            <div class="request-email">${escapeHtml(request.email)}</div>
-                            <div class="request-meta">
-                                Requested to join on ${request.date_joined ? new Date(request.date_joined).toLocaleDateString() : 'Unknown Date'}
-                            </div>
-                        </div>
-                        <div class="request-actions">
-                            <button class="btn btn-success btn-sm" onclick="approveMember('${request.id}')">
-                                Approve
-                            </button>
-                            <button class="btn btn-danger btn-sm" onclick="rejectMember('${request.id}')">
-                                Reject
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            `).join('');
-        }
-
-        async function approveMember(userId) {
-            try {
-                const response = await fetch(`${API_BASE}/auth/approve-member/`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        userId: userId,
-                        teamCode: currentUser.team_code,
-                        approvedBy: currentUser.id
-                    })
-                });
-
-                const result = await response.json();
-
-                if (response.ok) {
-                    showMessage('Member approved successfully!', 'success');
-                    
-                    // Remove from pending requests immediately
-                    const requestIndex = pendingRequests.findIndex(req => req.id === userId);
-                    if (requestIndex > -1) {
-                        pendingRequests.splice(requestIndex, 1);
-                    }
-                    
-                    // Update UI immediately
-                    document.getElementById(`request-${userId}`)?.remove();
-                    updatePendingRequestsBadge();
-                    
-                    // Reload team members to show the newly approved member
-                    await loadAllTeamMembers();
-                    updateDashboardStats();
-                    
-                    // If no more requests, show empty state
-                    if (pendingRequests.length === 0) {
-                        document.getElementById('approvalRequestsList').innerHTML = `
-                            <div class="empty-state">
-                                <div class="icon"><i data-lucide="check-circle-2"></i></div>
-                                <h3>No Pending Requests</h3>
-                                <p>All member requests have been processed</p>
-                            </div>
-                        `;
-                        return;
-                    }
-                } else {
-                    showMessage(result.error, 'error');
-                }
-            } catch (error) {
-                console.error('Error approving member:', error);
-                showMessage('Failed to approve member', 'error');
-            }
-        }
-
-        async function rejectMember(userId) {
-            try {
-                const response = await fetch(`${API_BASE}/auth/reject-member/`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        userId: userId,
-                        teamCode: currentUser.team_code,
-                        rejectedBy: currentUser.id
-                    })
-                });
-
-                const result = await response.json();
-
-                if (response.ok) {
-                    showMessage('Member request rejected', 'success');
-                    
-                    // Remove from pending requests immediately
-                    const requestIndex = pendingRequests.findIndex(req => req.id === userId);
-                    if (requestIndex > -1) {
-                        pendingRequests.splice(requestIndex, 1);
-                    }
-                    
-                    // Update UI immediately
-                    document.getElementById(`request-${userId}`)?.remove();
-                    updatePendingRequestsBadge();
-                    
-                    // Add to rejected members and update rejected tab
-                    rejectedMembers.unshift(result.user);
-                    updateRejectedMembersDisplay();
-                    
-                    // If no more requests, show empty state
-                    if (pendingRequests.length === 0) {
-                        document.getElementById('approvalRequestsList').innerHTML = `
-                            <div class="empty-state">
-                                <div class="icon"><i data-lucide="check-circle-2"></i></div>
-                                <h3>No Pending Requests</h3>
-                                <p>All member requests have been processed</p>
-                            </div>
-                        `;
-                        return;
-                    }
-                } else {
-                    showMessage(result.error, 'error');
-                }
-            } catch (error) {
-                console.error('Error rejecting member:', error);
-                showMessage('Failed to reject member', 'error');
-            }
-        }
-
-        function updateRejectedMembersDisplay() {
-            const container = document.getElementById('rejectedMembersList');
-            
-            if (rejectedMembers.length === 0) {
-                container.innerHTML = `
-                    <div class="empty-state">
-                        <div class="icon"><i data-lucide="check-circle-2"></i></div>
-                        <h3>No Rejected Members</h3>
-                        <p>No member requests have been rejected yet</p>
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = rejectedMembers.map(member => `
-                <div class="member-card" id="rejected-member-${member.id}">
-                    <div class="member-avatar">
-                        ${escapeHtml(member.name).charAt(0).toUpperCase()}
-                    </div>
-                    <div class="member-name">${escapeHtml(member.name)}</div>
-                    <div class="member-email">${escapeHtml(member.email)}</div>
-                    <div class="status-badge status-rejected">REJECTED</div>
-                    <div class="request-meta" style="margin: 10px 0; color: #888;">
-                        Rejected on ${member.rejected_at ? new Date(member.rejected_at).toLocaleDateString() : 'Recently'}
-                    </div>
-                    <div class="member-actions">
-                        <button class="btn btn-info btn-sm" onclick="approveRejectedMember('${member.id}')">
-                            Approve Again
-                        </button>
-                        <button class="btn btn-danger btn-sm" onclick="deleteRejectedMember('${member.id}')">
-                            Delete
-                        </button>
-                    </div>
-                </div>
-            `).join('');
-        }
-
-        async function approveRejectedMember(userId) {
-            try {
-                const response = await fetch(`${API_BASE}/auth/approve-member/`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        userId: userId,
-                        teamCode: currentUser.team_code,
-                        approvedBy: currentUser.id
-                    })
-                });
-
-                const result = await response.json();
-
-                if (response.ok) {
-                    showMessage('Member approved successfully!', 'success');
-                    
-                    // Remove from rejected members immediately
-                    const rejectedIndex = rejectedMembers.findIndex(member => member.id === userId);
-                    if (rejectedIndex > -1) {
-                        rejectedMembers.splice(rejectedIndex, 1);
-                    }
-                    
-                    // Update UI immediately
-                    document.getElementById(`rejected-member-${userId}`)?.remove();
-                    
-                    // Reload team members to show the newly approved member
-                    await loadAllTeamMembers();
-                    updateDashboardStats();
-                    
-                    // Update rejected members display
-                    updateRejectedMembersDisplay();
-                } else {
-                    showMessage(result.error, 'error');
-                }
-            } catch (error) {
-                console.error('Error approving rejected member:', error);
-                showMessage('Failed to approve member', 'error');
-            }
-        }
-
-        async function deleteRejectedMember(userId) {
-            if (!confirm('Are you sure you want to permanently delete this rejected member record?')) {
-                return;
-            }
-
-            try {
-                const response = await fetch(`${API_BASE}/auth/delete-rejected-member/${userId}/`, {
-                    method: 'DELETE',
-                    headers: { 'Content-Type': 'application/json' }
-                });
-
-                const result = await response.json();
-
-                if (response.ok) {
-                    showMessage('Rejected member record deleted permanently', 'success');
-                    
-                    // Remove from rejected members immediately
-                    const rejectedIndex = rejectedMembers.findIndex(member => member.id === userId);
-                    if (rejectedIndex > -1) {
-                        rejectedMembers.splice(rejectedIndex, 1);
-                    }
-                    
-                    // Update UI immediately
-                    document.getElementById(`rejected-member-${userId}`)?.remove();
-                    
-                    // Update rejected members display
-                    updateRejectedMembersDisplay();
-                } else {
-                    showMessage(result.error, 'error');
-                }
-            } catch (error) {
-                console.error('Error deleting rejected member:', error);
-                showMessage('Failed to delete rejected member', 'error');
-            }
-        }
-
-        // Task Management Functions
-        async function loadAllTasksForManagement() {
-            try {
-                const response = await fetch(`${API_BASE}/tasks/team/${currentUser.team_code}/`);
-                if (response.ok) {
-                    let data = await response.json();
-                    allTasks = data.results || data;
-                    applyTaskSort(); // Sort and display
-                } else {
-                    console.error('Failed to load tasks for management');
-                    displayTasksForManagement([]);
-                }
-            } catch (error) {
-                console.error('Error loading tasks for management:', error);
-                showMessage('Failed to load tasks', 'error');
-                displayTasksForManagement([]);
-            }
-        }
-
-        function displayTasksForManagement(tasks) {
-            const container = document.getElementById('allTasksManagement');
-            
-            if (tasks.length === 0) {
-                container.innerHTML = `
-                    <div class="empty-state">
-                        <div class="icon"><i data-lucide="inbox"></i></div>
-                        <h3>No Tasks Created</h3>
-                        <p>Create your first task to get started</p>
-                        <button class="btn btn-primary" onclick="showCreateTaskModal()">
-                            Create First Task
-                        </button>
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = tasks.map(task => `
-                <div class="task-card" onclick="showTaskDetail('${task.id}')" style="cursor: pointer;">
-                    <div class="task-header">
-                        <div>
-                            <div class="task-title">${escapeHtml(task.title)}</div>
-                            <div class="task-description">${escapeHtml(task.description || 'No description')}</div>
-                        </div>
-                        <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px;">
-                            <span class="priority-badge priority-${task.priority || 'medium'}">${escapeHtml(task.priority || 'medium')}</span>
-                            <span class="status-badge ${getTaskStatusClass(task)}">${getTaskStatusText(task)}</span>
-                        </div>
-                    </div>
-                    
-                    <div class="progress-section">
-                        <div class="progress-info">
-                            <span>Progress</span>
-                            <span>${calculateProgress(task)}%</span>
-                        </div>
-                        <div class="progress-bar">
-                            <div class="progress" style="width: ${calculateProgress(task)}%"></div>
-                        </div>
-                    </div>
-
-                    <div class="task-meta">
-                        <div>
-                            <span style="color: #666; font-size: 0.9rem;">
-                                ${task.subtasks.length} subtasks • Created by ${escapeHtml(task.created_by_name)}
-                            </span>
-                        </div>
-                        <div class="task-actions">
-                            <button class="btn btn-sm btn-primary" onclick="event.stopPropagation(); editTask('${task.id}')">
-                                Edit
-                            </button>
-                            <button class="btn btn-sm btn-danger" onclick="event.stopPropagation(); deleteTask('${task.id}')">
-                                Delete
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            `).join('');
-        }
-
-        // Edit Task Functionality
-        function renderEditSubtask(subtask) {
-                    const historicalAssignee = subtask.assigned_to && !teamMembers.some(member => member.id === subtask.assigned_to);
-                    const deadlineDate = WizDeskAPI.toLocalInput(subtask.deadline);
-                    return `
-                    <div class="edit-subtask-item" data-subtask-id="${subtask.id}">
-                        <input type="text" class="edit-subtask-input" aria-label="Subtask title" value="${escapeAttr(subtask.title)}" placeholder="Subtask title" required>
-                        <textarea class="edit-subtask-desc" aria-label="Subtask description" placeholder="Subtask description">${escapeHtml(subtask.description || '')}</textarea>
-                        <input type="datetime-local" step="1" class="edit-subtask-deadline" aria-label="Subtask deadline" value="${deadlineDate}" title="Due Date (Optional)">
-                        <select class="form-select edit-subtask-priority" aria-label="Subtask priority">
-                            <option value="low" ${subtask.priority === 'low' ? 'selected' : ''}>Low</option>
-                            <option value="medium" ${subtask.priority === 'medium' || !subtask.priority ? 'selected' : ''}>Medium</option>
-                            <option value="high" ${subtask.priority === 'high' ? 'selected' : ''}>High</option>
-                        </select>
-                        <select class="form-select assignee-select" aria-label="Assignee">
-                            <option value="">Not assigned</option>
-                            ${historicalAssignee ? `<option value="${escapeAttr(subtask.assigned_to)}" selected>${escapeHtml(subtask.assigned_to_name || 'Former member')} (historical assignment)</option>` : ''}
-                            ${teamMembers.filter(m => m.role.toUpperCase() !== 'LEADER').map(member => 
-                                `<option value="${member.id}" ${subtask.assigned_to === member.id ? 'selected' : ''}>
-                                    ${escapeHtml(member.name)} - ${escapeHtml(member.email)}
-                                </option>`
-                            ).join('')}
-                        </select>
-                        <button type="button" class="remove-subtask" onclick="removeEditSubtask(this)">Remove</button>
-                    </div>
-                `
-        }
-
-        function addEditSubtask() {
-            const container = document.getElementById('editSubtasksContainer');
-            container.insertAdjacentHTML('beforeend', renderEditSubtask({
-                id: `new-${crypto.randomUUID()}`, title: '', description: '', priority: 'medium', assigned_to: null
-            }));
-            container.lastElementChild.querySelector('input').focus();
-        }
-
-        async function editTask(taskId) {
-            try {
-                const response = await fetch(`${API_BASE}/tasks/${taskId}/`);
-                if (!response.ok) {
-                    throw new Error('Failed to fetch task');
-                }
-                const task = await response.json();
-                
-                editingTaskSnapshot = task;
-                // Populate edit form
-                document.getElementById('editTaskId').value = task.id;
-                document.getElementById('editTaskTitle').value = task.title;
-                document.getElementById('editTaskDescription').value = task.description || '';
-                document.getElementById('editTaskPriority').value = task.priority || 'medium';
-                
-                // Populate subtasks for editing
-                const subtasksContainer = document.getElementById('editSubtasksContainer');
-                subtasksContainer.innerHTML = task.subtasks.map(renderEditSubtask).join('');
-                
-                showModal('editTaskModal');
-            } catch (error) {
-                console.error('Error loading task for editing:', error);
-                showMessage('Failed to load task details', 'error');
-            }
-        }
-
-        async function updateTask() {
-            const taskId = document.getElementById('editTaskId').value;
-            const title = document.getElementById('editTaskTitle').value;
-            const description = document.getElementById('editTaskDescription').value;
-            const priority = document.getElementById('editTaskPriority').value;
-            
-            // Collect subtask updates
-            const subtaskItems = document.querySelectorAll('#editSubtasksContainer .edit-subtask-item');
-            const subtaskUpdates = Array.from(subtaskItems).map(item => {
-                const subtaskId = item.getAttribute('data-subtask-id');
-                const title = item.querySelector('.edit-subtask-input').value;
-                const description = item.querySelector('.edit-subtask-desc').value;
-                const deadline = item.querySelector('.edit-subtask-deadline').value;
-                const subtaskPriority = item.querySelector('.edit-subtask-priority').value;
-                const assignedTo = item.querySelector('.assignee-select').value;
-                const original = editingTaskSnapshot.subtasks.find(child => child.id === subtaskId);
-                
-                return {
-                    ...(subtaskId && !subtaskId.startsWith('new-') ? {id: subtaskId} : {}),
-                    title,
-                    description,
-                    deadline: WizDeskAPI.toUTC(deadline, original && original.deadline),
-                    priority: subtaskPriority,
-                    ...(!original || original.assigned_to !== (assignedTo || null) ? {assigned_to: assignedTo || null} : {})
-                };
-            });
-
-            try {
-                // Update main task
-                const taskResponse = await fetch(`${API_BASE}/tasks/${taskId}/`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        title,
-                        description,
-                        priority,
-                        subtasks: subtaskUpdates,
-                        deleted_subtask_ids: editingTaskSnapshot.subtasks.map(s => s.id).filter(id => !subtaskUpdates.some(s => s.id === id)),
-                        expected_updated_at: editingTaskSnapshot.updated_at
-                    })
-                });
-
-                if (!taskResponse.ok) {
-                    const error = await taskResponse.json();
-                    throw new Error(error.error || 'Failed to update task');
-                }
-
-                showMessage('Task updated successfully!', 'success');
-                closeModal('editTaskModal');
-                // Update tasks immediately
-                const savedTask = (await taskResponse.json()).task;
-                allTasks = allTasks.map(task => task.id === taskId ? savedTask : task);
-                if (!allTasks.some(task => task.id === taskId)) allTasks.push(savedTask);
-                updateTaskDisplays();
-            } catch (error) {
-                console.error('Error updating task:', error);
-                showMessage(error.message || 'Failed to update task', 'error');
-            }
-        }
-
-        function removeEditSubtask(button) {
-            button.parentElement.remove();
-        }
-
-        // Task Search and Filtering
-        function handleTaskSearch(query) {
-            const searchTerm = query.toLowerCase();
-            const taskCards = document.querySelectorAll('.task-list .task-card');
-            
-            taskCards.forEach(card => {
-                const title = card.querySelector('.task-title').textContent.toLowerCase();
-                const desc = card.querySelector('.task-description').textContent.toLowerCase();
-                
-                if (title.includes(searchTerm) || desc.includes(searchTerm)) {
-                    card.style.display = 'block';
-                } else {
-                    card.style.display = 'none';
-                }
-            });
-        }
-
-        function applyTaskSort(criterion) {
-            const currentSort = criterion || document.getElementById('taskSortSelect').value;
-            let sortedTasks = [...allTasks];
-            
-            switch(currentSort) {
-                case 'newest':
-                    sortedTasks.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-                    break;
-                case 'oldest':
-                    sortedTasks.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-                    break;
-                case 'subtasks':
-                    sortedTasks.sort((a, b) => (b.subtasks ? b.subtasks.length : 0) - (a.subtasks ? a.subtasks.length : 0));
-                    break;
-                case 'progress':
-                    sortedTasks.sort((a, b) => calculateProgress(b) - calculateProgress(a));
-                    break;
-            }
-            
-            displayTasksForManagement(sortedTasks);
-            handleTaskSearch(document.getElementById('taskSearchInput').value);
-        }
-
-        // Countdown Timer Logic
-        function getCountdown(deadline) {
-            if (!deadline) return null;
-            const now = new Date();
-            const target = new Date(deadline);
-            const diff = target - now;
-            
-            if (diff <= 0) return "Overdue";
-            
-            const hours = Math.floor(diff / (1000 * 60 * 60));
-            const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-            
-            if (hours >= 24) return null; // Only show countdown for < 24h
-
-            return `<span style="color: var(--color-danger, #f04438); font-weight: 600;">${hours}h ${minutes}m remaining</span>`;
-        }
-
-        async function loadTasksByStatus(status) {
-            try {
-                const response = await fetch(`${API_BASE}/tasks/team/${currentUser.team_code}/`);
-                if (response.ok) {
-                    let data = await response.json();
-                    const tasks = data.results || data;
-                    
-                    if (status === 'active') {
-                        displayActiveTasks(tasks);
-                    } else if (status === 'completed') {
-                        displayCompletedTasks(tasks);
-                    }
-                } else {
-                    console.error('Failed to load tasks by status');
-                    if (status === 'active') {
-                        displayActiveTasks([]);
-                    } else if (status === 'completed') {
-                        displayCompletedTasks([]);
-                    }
-                }
-            } catch (error) {
-                console.error('Error loading tasks by status:', error);
-                showMessage('Failed to load tasks', 'error');
-                if (status === 'active') {
-                    displayActiveTasks([]);
-                } else if (status === 'completed') {
-                    displayCompletedTasks([]);
-                }
-            }
-        }
-
-        function displayActiveTasks(tasks) {
-            const container = document.getElementById('activeTasksList');
-            const activeTasks = tasks.filter(task => displayTaskStatus(task) === 'active');
-            
-            displayFilteredTasks(container, activeTasks, 'active');
-        }
-
-        function displayCompletedTasks(tasks) {
-            const container = document.getElementById('completedTasksList');
-            const completedTasks = tasks.filter(task => displayTaskStatus(task) === 'completed');
-            
-            displayFilteredTasks(container, completedTasks, 'completed');
-        }
-
-        function displayFilteredTasks(container, tasks, type) {
-            if (tasks.length === 0) {
-                const icon = type === 'active' ? 'edit' : 'check-circle-2';
-                container.innerHTML = `
-                    <div class="empty-state">
-                        <div class="icon"><i data-lucide="${icon}"></i></div>
-                        <h3>No ${type} Tasks</h3>
-                        <p>${type === 'active' ? 'All tasks are completed!' : 'Complete some tasks to see them here.'}</p>
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = tasks.map(task => {
-                const isCompleted = displayTaskStatus(task) === 'completed';
-                const statusText = isCompleted ? 'Completed' : 'In Progress';
-                const statusClass = isCompleted ? 'status-completed' : 'status-in-progress';
-
-                return `
-                    <div class="task-card" onclick="showTaskDetail('${task.id}')" style="cursor: pointer;">
-                        <div class="task-header">
-                            <div>
-                                <div class="task-title">${escapeHtml(task.title)}</div>
-                                <div class="task-description">${escapeHtml(task.description || 'No description')}</div>
-                            </div>
-                            <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 5px;">
-                                <span class="priority-badge priority-${task.priority || 'medium'}">${escapeHtml(task.priority || 'medium')}</span>
-                                <span class="status-badge ${statusClass}">${statusText}</span>
-                            </div>
-                        </div>
-                        
-                        <div class="progress-section">
-                            <div class="progress-info">
-                                <span>Progress</span>
-                                <span>${calculateProgress(task)}%</span>
-                            </div>
-                            <div class="progress-bar">
-                                <div class="progress" style="width: ${calculateProgress(task)}%"></div>
-                            </div>
-                        </div>
-
-                        <div class="task-meta">
-                            <div>
-                                <span style="color: #666; font-size: 0.9rem;">
-                                    ${task.subtasks.length} subtasks • Created by ${escapeHtml(task.created_by_name)}
-                                </span>
-                            </div>
-                            <div class="task-actions">
-                                <button class="btn btn-sm btn-primary" onclick="event.stopPropagation(); editTask('${task.id}')">
-                                    Edit
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        // Helper functions for task status
-        function getTaskStatusClass(task) {
-            if (displayTaskStatus(task) === 'completed') return 'status-completed';
-            if (task.status === 'archived') return 'status-available';
-            return task.subtasks.some(st => st.status === 'assigned' || st.status === 'taken') ? 'status-in-progress' : 'status-available';
-        }
-
-        function getTaskStatusText(task) {
-            if (displayTaskStatus(task) === 'completed') return 'Completed';
-            if (task.status === 'archived') return 'Archived';
-            if (task.subtasks.some(st => st.status === 'assigned' || st.status === 'taken')) return 'In Progress';
-            return 'Available';
-        }
-
-        // Member Management Functions
-        async function loadAllTeamMembers() {
-            try {
-                const response = await fetch(`${API_BASE}/auth/team/${currentUser.team_code}/all-members/`);
-                if (response.ok) {
-                    const members = await response.json();
-                    teamMembers = members;
-                    displayAllTeamMembers(members);
-                } else {
-                    console.error('Failed to load team members');
-                    teamMembers = [];
-                    displayAllTeamMembers([]);
-                }
-            } catch (error) {
-                console.error('Error loading team members:', error);
-                showMessage('Failed to load team members', 'error');
-                teamMembers = [];
-                displayAllTeamMembers([]);
-            }
-        }
-
-        function displayAllTeamMembers(members) {
-            const container = document.getElementById('membersList');
-            
-            if (members.length === 0) {
-                container.innerHTML = `
-                    <div class="empty-state">
-                        <div class="icon"><i data-lucide="users"></i></div>
-                        <h3>No Team Members</h3>
-                        <p>Team members will appear here when they join</p>
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = members.map(member => `
-                <div class="member-card">
-                    <div class="member-avatar">
-                        ${escapeHtml(member.name).charAt(0).toUpperCase()}
-                    </div>
-                    <div class="member-name">${escapeHtml(member.name)}</div>
-                    <div class="member-email">${escapeHtml(member.email)}</div>
-                    <div class="member-role ${member.role}">${escapeHtml(member.role.toUpperCase())}</div>
-                    <div class="member-stats">
-                        <div class="stat">
-                            <div class="stat-value">${member.assigned_tasks || 0}</div>
-                            <div class="stat-label">Tasks</div>
-                        </div>
-                        <div class="stat">
-                            <div class="stat-value">${member.completed_tasks || 0}</div>
-                            <div class="stat-label">Completed</div>
-                        </div>
-                    </div>
-                    ${(member.role === 'member' || member.role === 'MEMBER') ? `
-                        <div class="member-actions">
-                            <button class="btn btn-sm btn-danger" data-member-id="${escapeAttr(member.id)}" data-member-name="${escapeAttr(member.name)}" onclick="deleteMemberFromEl(this)">
-                                Remove
-                            </button>
-                        </div>
-                    ` : ''}
-                </div>
-            `).join('');
-        }
-
-        async function deleteMember(memberId, memberName) {
-            if (!confirm(`Are you sure you want to remove ${memberName} from the team?`)) {
-                return;
-            }
-            try {
-                const response = await fetch(`${API_BASE}/auth/team/${currentUser.team_code}/member/${memberId}/`, {
-                    method: 'DELETE',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ leaderId: currentUser.id })
-                });
-
-                const result = await response.json();
-
-                if (response.ok) {
-                    showMessage('Member removed successfully!', 'success');
-                    loadAllTeamMembers(); // Refresh members list
-                    updateDashboardStats();
-                } else {
-                    showMessage(result.error, 'error');
-                }
-            } catch (error) {
-                console.error('Error deleting member:', error);
-                showMessage('Failed to remove member', 'error');
-            }
-        }
-
-        // Secure wrapper: user-controlled name travels via data-*
-        // attributes (HTML-escaped at render), never interpolated
-        // into an inline JS string.
-        function deleteMemberFromEl(el) {
-            deleteMember(el.dataset.memberId, el.dataset.memberName);
-        }
-
-        // Task Creation Functions - UPDATED with subtask description and member search
-        function showCreateTaskModal() {
-            // Reset form
-            document.getElementById('createTaskForm').reset();
-            
-            // Reset assignment section
-            selectedMembers = [];
-            updateSelectedMembersList();
-            document.getElementById('assignmentToggle').classList.remove('active');
-            document.getElementById('assignmentSection').style.display = 'none';
-            
-            // Reset subtasks to one empty field
-            document.getElementById('subtasksContainer').innerHTML = `
-                <div class="subtask-item">
-                    <input type="text" class="subtask-input" placeholder="Subtask title (e.g., Design homepage)" required>
-                    <textarea class="subtask-desc" placeholder="Subtask description (Optional)"></textarea>
-                    <div class="subtask-field">
-                        <label class="subtask-field-label">Deadline</label>
-                        <input type="datetime-local" step="1" class="subtask-deadline" title="Due Date (Optional)">
-                    </div>
-                    <div class="subtask-field">
-                        <label class="subtask-field-label">Priority</label>
-                        <select class="form-select subtask-priority">
-                            <option value="low">Low</option>
-                            <option value="medium" selected>Medium</option>
-                            <option value="high">High</option>
-                        </select>
-                    </div>
-                    <div class="subtask-field assignee-field" style="display: none;">
-                        <label class="subtask-field-label">Assign To</label>
-                        <select class="form-select assignee-select" aria-label="Assignee">
-                            <option value="">Select member...</option>
-                        </select>
-                    </div>
-                    <button type="button" class="remove-subtask" onclick="removeSubtask(this)">Remove</button>
-                </div>`;
-            
-            // Populate members checklist
-            const checklist = document.getElementById('membersChecklist');
-            checklist.innerHTML = teamMembers.filter(m => m.role.toUpperCase() !== 'LEADER').map(member => `
-                <div class="member-item-row">
-                    <input type="checkbox" id="member-${member.id}" value="${member.id}" class="member-checkbox" onchange="toggleMemberSelection('${member.id}', this.checked)">
-                    <label for="member-${member.id}" style="flex: 1; cursor: pointer;">
-                        <div style="font-weight: 500;">${escapeHtml(member.name)}</div>
-                        <div style="font-size: 0.9rem; color: var(--text-secondary);">${escapeHtml(member.email)}</div>
-                    </label>
-                </div>
-            `).join('');
-            
-            showModal('createTaskModal');
-        }
-
-        function toggleAssignment() {
-            const toggle = document.getElementById('assignmentToggle');
-            const section = document.getElementById('assignmentSection');
-            const isActive = toggle.classList.toggle('active');
-            
-            section.style.display = isActive ? 'block' : 'none';
-            
-            // Show/hide assignee dropdowns and labels in subtasks
-            const assigneeFields = document.querySelectorAll('.assignee-field');
-            assigneeFields.forEach(field => {
-                field.style.display = isActive ? 'block' : 'none';
-            });
-            
-            if (isActive) {
-                // Populate assignee dropdowns with selected members only
-                updateAssigneeDropdowns();
-            }
-        }
-
-        function filterMembers() {
-            const searchTerm = document.getElementById('memberSearch').value.toLowerCase();
-            const checkboxes = document.querySelectorAll('.member-checkbox');
-            
-            checkboxes.forEach(checkbox => {
-                const memberId = checkbox.value;
-                const member = teamMembers.find(m => m.id == memberId);
-                const memberItem = checkbox.closest('div');
-                
-                if (member && (
-                    member.name.toLowerCase().includes(searchTerm) || 
-                    member.email.toLowerCase().includes(searchTerm)
-                )) {
-                    memberItem.style.display = 'flex';
-                } else {
-                    memberItem.style.display = 'none';
-                }
-            });
-        }
-
-        function toggleMemberSelection(memberId, isSelected) {
-            const member = teamMembers.find(m => m.id == memberId);
-            
-            if (isSelected) {
-                if (!selectedMembers.some(m => m.id == memberId)) {
-                    selectedMembers.push(member);
-                }
-            } else {
-                selectedMembers = selectedMembers.filter(m => m.id != memberId);
-            }
-            
-            updateSelectedMembersList();
-            updateAssigneeDropdowns();
-        }
-
-        function updateSelectedMembersList() {
-            const container = document.getElementById('selectedMembersList');
-            
-            if (selectedMembers.length === 0) {
-                container.innerHTML = '<div style="text-align: center; color: var(--text-secondary); padding: 20px;">No members selected</div>';
-                return;
-            }
-            
-            container.innerHTML = selectedMembers.map(member => `
-                <div class="selected-member-item">
-                    <div>
-                        <div style="font-weight: 500; color: var(--text-primary);">${escapeHtml(member.name)}</div>
-                        <div style="font-size: 0.9rem; color: var(--text-secondary);">${escapeHtml(member.email)}</div>
-                    </div>
-                    <button type="button" class="remove-member-btn" onclick="removeSelectedMember('${member.id}')">Remove</button>
-                </div>
-            `).join('');
-        }
-
-        function removeSelectedMember(memberId) {
-            selectedMembers = selectedMembers.filter(m => m.id != memberId);
-            
-            // Uncheck the checkbox
-            const checkbox = document.getElementById(`member-${memberId}`);
-            if (checkbox) {
-                checkbox.checked = false;
-            }
-            
-            updateSelectedMembersList();
-            updateAssigneeDropdowns();
-        }
-
-        function updateAssigneeDropdowns() {
-            const assignSelects = document.querySelectorAll('.assignee-select');
-            
-            assignSelects.forEach(select => {
-                const chosen = select.value;
-                select.innerHTML = '<option value="">Select member...</option>' +
-                    selectedMembers.map(member => 
-                        `<option value="${member.id}">${escapeHtml(member.name)} - ${escapeHtml(member.email)}</option>`
-                    ).join('');
-                // Keep earlier choices, unless that member was just deselected.
-                if (selectedMembers.some(member => member.id === chosen)) select.value = chosen;
-            });
-        }
-
-        function addSubtaskField() {
-            const container = document.getElementById('subtasksContainer');
-            const subtaskDiv = document.createElement('div');
-            subtaskDiv.className = 'subtask-item';
-            
-            const isAssignmentActive = document.getElementById('assignmentToggle').classList.contains('active');
-            
-            subtaskDiv.innerHTML = `
-                <input type="text" class="subtask-input" placeholder="Subtask title" required>
-                <textarea class="subtask-desc" placeholder="Subtask description (Optional)"></textarea>
-                <div class="subtask-field">
-                    <label class="subtask-field-label">Deadline</label>
-                    <input type="datetime-local" step="1" class="subtask-deadline" title="Due Date (Optional)">
-                </div>
-                <div class="subtask-field">
-                    <label class="subtask-field-label">Priority</label>
-                    <select class="form-select subtask-priority">
-                        <option value="low">Low</option>
-                        <option value="medium" selected>Medium</option>
-                        <option value="high">High</option>
-                    </select>
-                </div>
-                <div class="subtask-field assignee-field" style="display: ${isAssignmentActive ? 'block' : 'none'};">
-                    <label class="subtask-field-label">Assign To</label>
-                    <select class="form-select assignee-select" aria-label="Assignee">
-                        <option value="">Select member...</option>
-                        ${selectedMembers.map(member => 
-                            `<option value="${member.id}">${escapeHtml(member.name)} - ${escapeHtml(member.email)}</option>`
-                        ).join('')}
-                    </select>
-                </div>
-                <button type="button" class="remove-subtask" onclick="removeSubtask(this)">Remove</button>
-            `;
-            container.appendChild(subtaskDiv);
-        }
-
-        function removeSubtask(button) {
-            if (document.querySelectorAll('.subtask-item').length > 1) {
-                button.parentElement.remove();
-            } else {
-                showMessage('At least one subtask is required', 'error');
-            }
-        }
-
-        // Form submission
-        document.getElementById('createTaskForm').addEventListener('submit', async function(e) {
-            e.preventDefault();
-            await createTask();
-        });
-
-        async function createTask() {
-            const title = document.getElementById('taskTitle').value;
-            const description = document.getElementById('taskDescription').value;
-            const priority = document.getElementById('taskPriority').value;
-            const assignSpecific = document.getElementById('assignmentToggle').classList.contains('active');
-            
-            // Collect subtasks - UPDATED to include description and priority
-            const subtaskItems = document.querySelectorAll('.subtask-item');
-            const subtasks = Array.from(subtaskItems).map(item => {
-                const title = item.querySelector('.subtask-input').value;
-                const description = item.querySelector('.subtask-desc').value;
-                const deadline = item.querySelector('.subtask-deadline').value;
-                const subtaskPriority = item.querySelector('.subtask-priority').value;
-                const assigneeSelect = item.querySelector('.assignee-select');
-                const assignedTo = assignSpecific && assigneeSelect ? assigneeSelect.value : null;
-                
-                return {
-                    title: title,
-                    description: description,
-                    deadline: WizDeskAPI.toUTC(deadline),
-                    priority: subtaskPriority,
-                    assigned_to: assignedTo || null
-                };
-            });
-
-            if (subtasks.length === 0) {
-                showMessage('Please add at least one subtask', 'error');
-                return;
-            }
-
-            const taskData = {
-                title,
-                description,
-                priority,
-                teamCode: currentUser.team_code,
-                createdBy: currentUser.id,
-                subtasks,
-                assignSpecific
-            };
-
-            try {
-                const response = await fetch(`${API_BASE}/tasks/`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(taskData)
-                });
-
-                const result = await response.json();
-
-                if (response.ok) {
-                    showMessage('Task created successfully!');
-                    closeModal('createTaskModal');
-                    document.getElementById('createTaskForm').reset();
-                    // Reset to one subtask
-                    document.getElementById('subtasksContainer').innerHTML = `
-                        <div class="subtask-item">
-                            <input type="text" class="subtask-input" placeholder="Subtask title" required>
-                            <textarea class="subtask-desc" placeholder="Subtask description (Optional)"></textarea>
-                            <div class="subtask-field">
-                                <label class="subtask-field-label">Deadline</label>
-                                <input type="datetime-local" step="1" class="subtask-deadline" title="Due Date (Optional)">
-                            </div>
-                            <div class="subtask-field">
-                                <label class="subtask-field-label">Priority</label>
-                                <select class="form-select subtask-priority">
-                                    <option value="low">Low</option>
-                                    <option value="medium" selected>Medium</option>
-                                    <option value="high">High</option>
-                                </select>
-                            </div>
-                            <div class="subtask-field assignee-field" style="display: none;">
-                                <label class="subtask-field-label">Assign To</label>
-                                <select class="form-select assignee-select" aria-label="Assignee">
-                                    <option value="">Select member...</option>
-                                </select>
-                            </div>
-                            <button type="button" class="remove-subtask" onclick="removeSubtask(this)">Remove</button>
-                        </div>
-                    `;
-                    // Reset assignment toggle
-                    document.getElementById('assignmentToggle').classList.remove('active');
-                    document.getElementById('assignmentSection').style.display = 'none';
-                    // Reset selected members
-                    selectedMembers = [];
-                    updateSelectedMembersList();
-                    
-                    // Reload tasks to get the new task with its ID
-                    await loadTasks();
-                    // Update all displays
-                    updateTaskDisplays();
-                } else {
-                    showMessage(result.error, 'error');
-                }
-            } catch (error) {
-                showMessage('Failed to create task', 'error');
-            }
-        }
-
-        // NEW FEATURES: Task Detail View
-        async function showTaskDetail(taskId) {
-            try {
-                const response = await fetch(`${API_BASE}/tasks/${taskId}/`);
-                if (!response.ok) {
-                    throw new Error('Failed to fetch task details');
-                }
-                const task = await response.json();
-                
-                // Populate task details
-                document.getElementById('detailTaskTitle').textContent = task.title;
-                document.getElementById('detailTaskDescription').textContent = task.description || 'No description provided';
-                
-                // Set status badge
-                const statusBadge = document.getElementById('detailTaskStatus');
-                statusBadge.textContent = getTaskStatusText(task);
-                statusBadge.className = `status-badge ${getTaskStatusClass(task)}`;
-                
-                // Set metadata
-                document.getElementById('detailCreatedBy').textContent = task.created_by_name || 'Unknown';
-                document.getElementById('detailCreatedAt').textContent = new Date(task.created_at).toLocaleDateString();
-                
-                // Calculate completion date (last subtask completion)
-                const completedSubtasks = task.subtasks.filter(st => st.status === 'completed');
-                let completedDate = null;
-                if (completedSubtasks.length > 0) {
-                    // Find the latest completion date
-                    completedDate = new Date(Math.max(...completedSubtasks.map(st => new Date(st.completed_at || st.updated_at))));
-                    document.getElementById('detailCompletedAt').textContent = completedDate.toLocaleDateString();
-                } else {
-                    document.getElementById('detailCompletedAt').textContent = 'Not completed';
-                }
-                
-                // Set progress
-                const progress = calculateProgress(task);
-                document.getElementById('detailProgress').textContent = `${progress}%`;
-                
-                // Populate subtasks
-                const subtasksContainer = document.getElementById('detailSubtasksList');
-                subtasksContainer.innerHTML = task.subtasks.map(subtask => {
-                    const assignee = teamMembers.find(m => m.id === subtask.assigned_to);
-                    const assigneeName = assignee ? assignee.name : 'Not assigned';
-                    const completedDate = subtask.status === 'completed' && subtask.completed_at 
-                        ? new Date(subtask.completed_at).toLocaleDateString() 
-                        : 'Not completed';
-                    const deadline = subtask.deadline 
-                        ? new Date(subtask.deadline).toLocaleString() 
-                        : 'No deadline';
-                    
-                    const countdown = getCountdown(subtask.deadline);
-                    return `
-                        <div class="detail-subtask-item">
-                            <div class="detail-subtask-info">
-                                <div class="detail-subtask-title">${escapeHtml(subtask.title)} ${countdown ? `(${countdown})` : ''}</div>
-                                <div class="detail-subtask-description" style="color: #666; margin-bottom: 5px;">${escapeHtml(subtask.description || 'No description')}</div>
-                                <div class="detail-subtask-assignee">
-                                    <strong>Due Date:</strong> ${deadline} | 
-                                    <strong>Assigned to:</strong> ${escapeHtml(assigneeName)} | 
-                                    <strong>Status:</strong> ${subtask.status} | 
-                                    <strong>Completed:</strong> ${completedDate}
-                                </div>
-                            </div>
-                            <span class="detail-subtask-status ${getSubtaskStatusClass(subtask)}">${subtask.status}</span>
-                        </div>
-                    `;
-                }).join('');
-                
-                // Set up edit button
-                document.getElementById('detailEditBtn').onclick = function() {
-                    closeModal('taskDetailModal');
-                    editTask(taskId);
-                };
-                
-                showModal('taskDetailModal');
-            } catch (error) {
-                console.error('Error loading task details:', error);
-                showMessage('Failed to load task details', 'error');
-            }
-        }
-
-        function getSubtaskStatusClass(subtask) {
-            switch(subtask.status) {
-                case 'completed': return 'status-completed';
-                case 'in-progress': return 'status-in-progress';
-                case 'assigned': return 'status-assigned';
-                case 'available': return 'status-available';
-                default: return 'status-pending';
-            }
-        }
-
-        // NEW PERFORMANCE TAB FUNCTIONS
-        async function loadPerformanceData(isSilent = false) {
-            try {
-                if (!isSilent) {
-                    // Only display loading messages for initial/manual load
-                    document.getElementById('topPerformersGrid').innerHTML = '<p style="text-align: center; padding: 20px;">Loading top performers...</p>';
-                    document.getElementById('membersPerformanceTable').innerHTML = '<p style="text-align: center; padding: 20px;">Loading performance data...</p>';
-                }
-
-                // Load performance data from API
-                const response = await fetch(`${API_BASE}/performance/team/${currentUser.team_code}/`);
-                if (response.ok) {
-                    const data = await response.json();
-                    memberPerformanceData = (data && Array.isArray(data.memberStats)) ? data.memberStats : [];
-                    displayPerformanceData();
-                } else {
-                    console.error('Failed to load performance data');
-                    memberPerformanceData = [];
-                    displayPerformanceData();
-                }
-            } catch (error) {
-                console.error('Error loading performance data:', error);
-                showMessage('Failed to load performance data', 'error');
-                memberPerformanceData = [];
-                displayPerformanceData();
-            }
-        }
-
-        function displayPerformanceData() {
-            displayTopPerformers();
-            filterPerformanceData();
-        }
-
-        function displayTopPerformers() {
-            const container = document.getElementById('topPerformersGrid');
-            
-            if (memberPerformanceData.length === 0) {
-                container.innerHTML = `
-                    <div class="empty-state">
-                        <div class="icon"><i data-lucide="bar-chart-3"></i></div>
-                        <h3>No Performance Data</h3>
-                        <p>No team members have completed tasks yet</p>
-                    </div>
-                `;
-                return;
-            }
-
-            // Sort members by completed tasks (descending) and take top 3
-            const topPerformers = [...memberPerformanceData]
-                .sort((a, b) => (b.completed_tasks || 0) - (a.completed_tasks || 0))
-                .filter(m => (m.completed_tasks || 0) > 0)
-                .slice(0, 3);
-
-            if (topPerformers.length === 0) {
-                container.innerHTML = `
-                    <div class="empty-state">
-                        <div class="icon"><i data-lucide="trophy"></i></div>
-                        <h3>No Top Performers</h3>
-                        <p>No team members have completed tasks yet</p>
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = topPerformers.map((member, index) => {
-                const rankClass = index === 0 ? 'gold' : index === 1 ? 'silver' : 'bronze';
-
-                return `
-                    <div class="top-performer-card ${rankClass}">
-                        <div class="rank-badge ${rankClass}"><i data-lucide="medal"></i></div>
-                        <div style="font-size: 1.2rem; font-weight: 600; margin-bottom: 10px; color: var(--text-primary);">
-                            ${escapeHtml(member.name)}
-                        </div>
-                        <div style="color: var(--text-secondary); margin-bottom: 15px; font-size: 0.9rem;">
-                            ${escapeHtml(member.email)}
-                        </div>
-                        <div style="display: flex; justify-content: space-around; margin: 20px 0;">
-                            <div style="text-align: center;">
-                                <div style="font-size: 1.5rem; font-weight: 700; color: var(--accent-color);">${member.assigned_tasks || 0}</div>
-                                <div style="font-size: 0.8rem; color: var(--text-secondary);">Assigned</div>
-                            </div>
-                            <div style="text-align: center;">
-                                <div style="font-size: 1.5rem; font-weight: 700; color: #28a745;">${member.completed_tasks || 0}</div>
-                                <div style="font-size: 0.8rem; color: var(--text-secondary);">Completed</div>
-                            </div>
-                        </div>
-                        <button class="view-details-btn" onclick="showMemberPerformanceDetails('${member.id}')">
-                            View Details
-                        </button>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        function renderPerformanceTable(data) {
-            if (data.length === 0) {
-                return `
-                    <div class="empty-state">
-                        <div class="icon"><i data-lucide="search"></i></div>
-                        <h3>No Members Found</h3>
-                        <p>No members match your criteria</p>
-                    </div>
-                `;
-            }
-
-            return `
-                <table class="performance-table">
-                    <thead>
-                        <tr>
-                            <th>Member</th>
-                            <th>Tasks Assigned</th>
-                            <th>Tasks Completed</th>
-                            <th>Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${data.map(member => `
-                            <tr>
-                                <td>
-                                    <div class="member-info">
-                                        <div class="member-avatar-small">${escapeHtml(member.name).charAt(0).toUpperCase()}</div>
-                                        <div class="member-details">
-                                            <div class="member-name" onclick="showMemberPerformanceDetails('${member.id}')" style="cursor: pointer;">
-                                                ${escapeHtml(member.name)}
-                                            </div>
-                                            <div class="member-email">${escapeHtml(member.email)}</div>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td>
-                                    <div class="task-stats">
-                                        <div class="stat-item">
-                                            <div class="stat-value">${member.assigned_tasks || 0}</div>
-                                            <div class="stat-label">Total</div>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td>
-                                    <div class="task-stats">
-                                        <div class="stat-item">
-                                            <div class="stat-value">${member.completed_tasks || 0}</div>
-                                            <div class="stat-label">Completed</div>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td>
-                                    <button class="view-details-btn" onclick="showMemberPerformanceDetails('${member.id}')">
-                                        View Details
-                                    </button>
-                                </td>
-                            </tr>
-                        `).join('')}
-                    </tbody>
-                </table>
-            `;
-        }
-
-        function displayMembersPerformanceTable() {
-            filterPerformanceData();
-        }
-
-        async function showMemberPerformanceDetails(memberId) {
-            try {
-                // Find member data
-                const member = memberPerformanceData.find(m => m.id === memberId);
-                if (!member) {
-                    showMessage('Member not found', 'error');
-                    return;
-                }
-
-                // Load member's completed tasks
-                const tasksResponse = await fetch(`${API_BASE}/tasks/user/${memberId}/subtasks/`);
-                let completedTasks = [];
-                if (tasksResponse.ok) {
-                    let data = await tasksResponse.json();
-                    const allTasks = data.results || data;
-                    completedTasks = allTasks.filter(task => task.progress === 'completed' || task.status === 'completed');
-                }
-
-                // Calculate completion rate (backend now provides it, but we can double check)
-                const completionRate = member.completion_rate !== undefined 
-                    ? member.completion_rate 
-                    : (member.assigned_tasks > 0 ? Math.round((member.completed_tasks / member.assigned_tasks) * 100) : 0);
-
-                // Populate modal content
-                document.getElementById('memberPerformanceContent').innerHTML = `
-                    <div style="margin-bottom: 25px;">
-                        <div style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 15px; margin-bottom: 30px;">
-                            <div class="member-avatar" style="width: 80px; height: 80px; font-size: 2rem;">
-                                ${escapeHtml(member.name).charAt(0).toUpperCase()}
-                            </div>
-                            <div>
-                                <div style="font-size: 1.8rem; font-weight: 600; color: var(--text-primary);">${escapeHtml(member.name)}</div>
-                                <div style="color: var(--text-secondary); font-size: 1.1rem;">${escapeHtml(member.email)}</div>
-                            </div>
-                        </div>
-
-                        <div class="member-details-grid">
-                            <div class="member-detail-card">
-                                <div class="member-detail-value">${member.assigned_tasks || 0}</div>
-                                <div class="member-detail-label">Total Tasks Assigned</div>
-                            </div>
-                            <div class="member-detail-card">
-                                <div class="member-detail-value">${member.completed_tasks || 0}</div>
-                                <div class="member-detail-label">Tasks Completed</div>
-                            </div>
-                            <div class="member-detail-card">
-                                <div class="member-detail-value">${member.active_tasks || 0}</div>
-                                <div class="member-detail-label">In Progress</div>
-                            </div>
-                            <div class="member-detail-card">
-                                <div class="member-detail-value">${completionRate}%</div>
-                                <div class="member-detail-label">Completion Rate</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div>
-                        <h3 style="margin-bottom: 15px; color: var(--text-primary);">Completed Tasks</h3>
-                        ${completedTasks.length > 0 ? `
-                            <div class="completed-tasks-list">
-                                ${completedTasks.map(task => `
-                                    <div class="completed-task-item">
-                                        <div class="completed-task-title">${escapeHtml(task.task_title || 'Task')} - ${escapeHtml(task.title)}</div>
-                                        <div class="completed-task-description" style="color: var(--text-secondary); margin: 5px 0;">${escapeHtml(task.description || 'No description')}</div>
-                                        <div class="completed-task-meta">
-                                            Completed on: ${task.completed_at ? new Date(task.completed_at).toLocaleDateString() : 'Date unavailable'}
-                                        </div>
-                                    </div>
-                                `).join('')}
-                            </div>
-                        ` : `
-                            <div class="empty-state" style="padding: 30px;">
-                                <div class="icon"><i data-lucide="inbox"></i></div>
-                                <h3>No Completed Tasks</h3>
-                                <p>This member hasn't completed any tasks yet</p>
-                            </div>
-                        `}
-                    </div>
-                `;
-
-                showModal('memberPerformanceModal');
-            } catch (error) {
-                console.error('Error loading member performance details:', error);
-                showMessage('Failed to load member details', 'error');
-            }
-        }
-
-        function filterPerformanceData() {
-            const searchTerm = document.getElementById('performanceSearch').value.toLowerCase();
-            const activeFilter = document.querySelector('.performance-filters .performance-filter-btn.active').getAttribute('data-filter');
-            
-            let filteredData = [...memberPerformanceData];
-            
-            // Apply search filter by name or email
-            if (searchTerm) {
-                filteredData = filteredData.filter(member => 
-                    member.name.toLowerCase().includes(searchTerm) ||
-                    member.email.toLowerCase().includes(searchTerm)
-                );
-            }
-            
-            // Compute completion rate from completed/assigned counts
-            const completionRate = (member) => member.assigned_tasks > 0 ? Math.round((member.completed_tasks / member.assigned_tasks) * 100) : 0;
-            
-            // Apply performance category filter
-            if (activeFilter === 'top') {
-                filteredData = filteredData.filter(member => {
-                    const rate = member.completion_rate !== undefined ? member.completion_rate : (member.assigned_tasks > 0 ? (member.completed_tasks / member.assigned_tasks) * 100 : 0);
-                    return (rate >= 80 || member.completed_tasks > 5) && member.assigned_tasks > 0;
-                });
-            } else if (activeFilter === 'low') {
-                filteredData = filteredData.filter(member => {
-                    const rate = member.completion_rate !== undefined ? member.completion_rate : (member.assigned_tasks > 0 ? (member.completed_tasks / member.assigned_tasks) * 100 : 0);
-                    return rate < 50 && member.assigned_tasks > 0;
-                });
-            }
-            
-            // Update the table display
-            const container = document.getElementById('membersPerformanceTable');
-            container.innerHTML = renderPerformanceTable(filteredData);
-        }
-        // ===== TEAM TRANSFER FUNCTIONS =====
-        async function loadTransferRequests() {
-            try {
-                const response = await fetch(`${API_BASE}/auth/transfer/pending/`);
-                if (!response.ok) throw new Error('Failed to fetch transfers');
-                const data = await response.json();
-                
-                // Check for new transfer requests
-                const hasNew = data.some(t => !lastTransferRequests.find(lt => lt.id === t.id));
-                if (!isInitialLoad && hasNew) {
-                    const newTransfers = data.filter(t => !lastTransferRequests.find(lt => lt.id === t.id));
-                    newTransfers.forEach(t => {
-                        const isCurrentLead = t.status === 'PENDING_CURRENT';
-                        const title = isCurrentLead ? 'Outgoing Transfer' : 'Incoming Transfer';
-                        const msg = isCurrentLead 
-                            ? `${escapeHtml(t.member_name)} wants to leave to ${escapeHtml(t.future_team_name)}.`
-                            : `${escapeHtml(t.member_name)} wants to join from ${escapeHtml(t.current_team_name)}.`;
-                        
-                        showToastNotification(title, msg, 'transfer');
-                    });
-                }
-                
-                lastTransferRequests = data;
-                displayTransferRequests(data);
-                updateYellowDots();
-            } catch (error) {
-                console.error('Error loading transfers:', error);
-            }
-        }
-
-        function displayTransferRequests(requests) {
-            const container = document.getElementById('transferRequestsList');
-            if (requests.length === 0) {
-                container.innerHTML = `
-                    <div class="empty-state">
-                        <div class="icon"><i data-lucide="arrow-right-left"></i></div>
-                        <h3>No Transfer Requests</h3>
-                        <p>Team transfer requests requiring your approval will appear here</p>
-                    </div>
-                `;
-                return;
-            }
-
-            container.innerHTML = requests.map(req => {
-                const isCurrentLead = req.status === 'PENDING_CURRENT';
-                const roleText = isCurrentLead ? 'Outgoing Member' : 'Incoming Member';
-                const teamText = isCurrentLead ? `to ${escapeHtml(req.future_team_name)}` : `from ${escapeHtml(req.current_team_name)}`;
-                
-                return `
-                    <div class="task-card" id="transfer-request-${req.id}">
-                        <div class="task-header">
-                            <div>
-                                <div class="task-title">${escapeHtml(req.member_name)} (${escapeHtml(req.member_email)})</div>
-                                <div class="task-description">${roleText} ${teamText}</div>
-                            </div>
-                            <span class="status-badge status-assigned">${req.status.replace('_', ' ')}</span>
-                        </div>
-                        <div class="task-actions" style="margin-top: 15px; display: flex; gap: 10px;">
-                            <button class="btn btn-sm btn-primary" onclick="processTransfer('${req.id}', 'approve')">Approve Transfer</button>
-                            <button class="btn btn-sm btn-outline" onclick="processTransfer('${req.id}', 'reject')" style="color: #dc3545; border-color: #dc3545;">Reject</button>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        async function processTransfer(requestId, action) {
-            showConfirmModal(
-                'Confirm Transfer',
-                `Are you sure you want to ${action} this transfer request?`,
-                async () => {
-                    try {
-                        const response = await fetch(`${API_BASE}/auth/transfer/${requestId}/process/`, {
-                            method: 'POST',
-                            headers: { 
-                                'Content-Type': 'application/json',
-                            },
-                            body: JSON.stringify({ action: action })
-                        });
-
-                        const result = await response.json();
-
-                        if (response.ok) {
-                            showMessage(`Transfer ${action}ed successfully!`);
-                            loadTransferRequests();
-                            loadAllTeamMembers();
-                            updateDashboardStats();
-                        } else {
-                            showMessage(result.error || `Failed to ${action} transfer`, 'error');
-                        }
-                    } catch (error) {
-                        console.error('Error processing transfer:', error);
-                        showMessage('An error occurred', 'error');
-                    }
-                }
-            );
-        }
-
-        // ===== NOTIFICATIONS =====
-        const NOTIFICATIONS_KEY = 'notifs_leader_';
-        let lastTransferRequests = [];
-
-        function showToastNotification(title, message, type = 'general') {
-            saveNotification(title, message, type);
-            const container = document.querySelector('.notification-container');
-            const toast = document.createElement('div');
-            toast.className = 'task-notification';
-            const iconName = type === 'request' ? 'user-plus' : type === 'transfer' ? 'arrow-right-left' : type === 'status' ? 'trending-up' : 'bell';
-            toast.innerHTML = `
-                <div class="notif-icon"><i data-lucide="${iconName}"></i></div>
-                <div class="notif-content">
-                    <strong class="notif-title">${escapeHtml(title)}</strong>
-                    <div class="notif-msg">${escapeHtml(message)}</div>
-                </div>
-            `;
-            if (window.WizDeskIcons) window.WizDeskIcons.init();
-
-            toast.onclick = () => {
-                showTab('approval-requests');
-                toast.classList.add('closing');
-                setTimeout(() => toast.remove(), 500);
-            };
-
-            container.appendChild(toast);
-            setTimeout(() => {
-                toast.classList.add('closing');
-                setTimeout(() => toast.remove(), 500);
-            }, 5000);
-        }
-
-        function updateYellowDots() {
-            const approvalDot = document.getElementById('approvalDot');
-            const tasksDot = document.getElementById('tasksDot');
-            const activeTasksBadge = document.getElementById('activeTasksBadge');
-            const completedTasksBadge = document.getElementById('completedTasksBadge');
-            const unreadNotifs = notifications.filter(n => !n.read);
-
-            // Check tab visibility
-            const approvalTabVisible = document.getElementById('approval-requests').style.display === 'block';
-            const tasksTabVisible = document.getElementById('tasks').style.display === 'block';
-            const activeTasksTabVisible = document.getElementById('active-tasks').style.display === 'block';
-            const completedTasksTabVisible = document.getElementById('completed-tasks').style.display === 'block';
-
-            // Approval Tab Dot
-            if (approvalDot) {
-                const hasUnreadRequests = unreadNotifs.some(n => n.type === 'request' || n.type === 'transfer');
-                approvalDot.style.display = (!approvalTabVisible && (hasUnreadRequests || pendingRequests.length > 0)) ? 'inline-block' : 'none';
-            }
-
-            // Task Management Tab Dot
-            if (tasksDot) {
-                const hasUnreadStatus = unreadNotifs.some(n => n.type === 'status');
-                tasksDot.style.display = (!tasksTabVisible && hasUnreadStatus) ? 'inline-block' : 'none';
-            }
-
-            // Active Tasks Dot
-            if (activeTasksBadge) {
-                activeTasksBadge.style.display = (!activeTasksTabVisible && activeTasksBadge.style.display === 'inline-block') ? 'inline-block' : 'none';
-                // Note: activeTasksBadge display is also controlled by checkTaskUpdates, 
-                // but we hide it here if tab is visible.
-            }
-
-            // Completed Tasks Dot
-            if (completedTasksBadge) {
-                completedTasksBadge.style.display = (!completedTasksTabVisible && completedTasksBadge.style.display === 'inline-block') ? 'inline-block' : 'none';
-            }
-        }
-
+function draw() {
+  showScreen();
+  const waiting = pending.length + transfers.length;
+  $('waiting-count').hidden = !waiting;
+  fill($('waiting-count'), html`${waiting}<span class="unseen"> waiting for approval</span>`);
+  $('new-task').hidden = !['overview', 'tasks'].includes(screen);
+  ({overview: drawOverview, tasks: drawTasks, people: drawPeople, performance: drawPerformance})[screen]();
+  drawPanel();
+}
+
+/* Open and finished subtasks per member, from the tasks themselves. */
+function memberStats() {
+  const counts = new Map(members.map((person) => [person.id, {open: 0, done: 0}]));
+  for (const task of allTasks) for (const subtask of task.subtasks) {
+    const count = counts.get(subtask.assigned_to);
+    if (!count) continue;
+    if (isDone(subtask)) count.done++; else if (!isOver(task)) count.open++;
+  }
+  return members.map((person) => {
+    const {open, done} = counts.get(person.id);
+    return {...person, open, done, all: open + done, rate: rate(done, open + done)};
+  });
+}
+// 199 of 200 is 99%, not 100%.
+const rate = (done, all) => all ? Math.min(done < all ? 99 : 100, Math.round(done / all * 100)) : 0;
+
+/* ---- Overview ---- */
+function drawOverview() {
+  const live = allTasks.filter((task) => !isOver(task)), open = openSubtasks(allTasks), late = live.filter(anyLate).length;
+  fill($('figures'), [
+    [live.length, 'Active tasks'], [late, 'Overdue', late && 'late'], [open.filter((x) => !x.assigned_to).length, 'Subtasks without a person'],
+    [allTasks.filter(isComplete).length, 'Completed tasks'],
+  ].map(([count, label, tone]) => html`<li><strong class="${tone || ''}">${count}</strong><span class="small">${label}</span></li>`));
+
+  fill($('due-next'), open.length ? html`<table class="table">
+    <thead><tr><th scope="col" style="width: 52%">Subtask</th><th scope="col" style="width: 26%">Person</th><th scope="col" style="width: 22%">Due</th></tr></thead>
+    <tbody>${open.slice(0, 7).map((x) => html`<tr data-href="#tasks/${x.task_id}">
+      <th scope="row"><a href="#tasks/${x.task_id}">${x.title}</a><div class="small">${x.task_title}</div></th>
+      <td>${x.assigned_to_name || html`<span class="small">No one yet</span>`}</td>
+      <td class="end"><span class="${isLate(x) ? 'late' : ''}">${dueText(x)}</span></td></tr>`)}</tbody>
+  </table>` : note('Nothing left to do', 'New subtasks appear here, the most urgent first.'));
+
+  fill($('waiting'), pending.length + transfers.length ? requests() : html`<div class="box note">No one is waiting for approval.</div>`);
+  const stats = memberStats().sort((a, b) => b.open - a.open), most = Math.max(1, ...stats.map((x) => x.open));
+  fill($('open-work'), stats.length ? html`<ul class="box list">${stats.map((x) => html`<li class="meter"><span class="wrap" style="flex: 0 0 112px">${x.name}</span>${bar(x.open / most)}<span class="small" style="flex: 0 0 60px; text-align: right">${x.open} open</span></li>`)}</ul>`
+    : html`<div class="box note">No one is in the team yet. Share the join code <strong>${user.team_code}</strong> to get started.</div>`);
+}
+
+const requests = () => html`<ul class="box list medium">${[
+  ...pending.map((x) => ({kind: 'join', id: x.id, name: x.name, text: `${x.email}, asked to join ${ago(x.date_joined)}`})),
+  ...transfers.map((x) => ({kind: 'move', id: x.id, name: x.member_name, text: x.status === 'PENDING_CURRENT'
+    ? `Wants to leave for ${x.future_team_name}. Their leader decides after you.` : `Wants to move here from ${x.current_team_name}. Their leader has agreed.`})),
+].map((x) => html`<li><div class="strong wrap">${x.name}</div><div class="small wrap">${x.text}</div>
+  <div class="row" style="margin-top: 10px"><button type="button" class="go" data-do="approve" data-id="${x.kind}/${x.id}" aria-label="Approve ${x.name}">Approve</button>
+  <button type="button" class="quiet" data-do="reject" data-id="${x.kind}/${x.id}" aria-label="Reject ${x.name}">Reject</button></div></li>`)}</ul>`;
+
+/* ---- Tasks ---- */
+const FILTERS = [
+  ['active', 'Active', (task) => !isOver(task)], ['overdue', 'Overdue', anyLate],
+  ['people', 'Needs people', (task) => openSubtasks([task]).some((x) => !x.assigned_to)], ['completed', 'Completed', isOver],
+];
+const nextDue = (task) => openSubtasks([task])[0] || {};
+const ORDERS = {due: (a, b) => byDue(nextDue(a), nextDue(b)), progress: (a, b) => share(b) - share(a), title: (a, b) => a.title.localeCompare(b.title)};
+
+function drawTasks() {
+  fill($('task-pills'), pills('tasks', FILTERS.map(([id, label, test]) => [id, label, allTasks.filter(test).length])));
+  const words = $('task-search').value.trim().toLowerCase(), test = FILTERS.find(([id]) => id === picked.tasks)[2];
+  const shown = allTasks.filter((task) => test(task) && [task.title, task.description, ...task.subtasks.map((x) => x.assigned_to_name)].join(' ').toLowerCase().includes(words))
+    .sort(ORDERS[$('task-sort').value]);
+  fill($('task-list'), shown.length ? taskTable(shown, 'tasks', (task) => {
+    const free = openSubtasks([task]).filter((x) => !x.assigned_to).length;
+    return free > 0 && `${plural(free, 'subtask needs', 'subtasks need')} a person`;
+  }) : allTasks.length ? html`<div class="box note"><div class="strong">No tasks match</div><button type="button" class="quiet" data-do="resetTasks" style="margin-top: 12px">Show active tasks</button></div>`
+    : note('No tasks yet', 'Create the first one with New task.'));
+}
+
+function drawPanel() {
+  const task = screen === 'tasks' && allTasks.find((x) => x.id === openId);
+  const form = screen === 'tasks' && editing && (openId === 'new' || !!task), view = !!task && !form;
+  showPanel(form || view);
+  $('task-form').hidden = !form;
+  $('task-view').hidden = !view;
+  $('panel').setAttribute('aria-labelledby', form ? 'form-heading' : 'panel-title');
+  if (form) return openForm(task);
+  if (!view) return;
+  $('edit-link').href = `#tasks/${task.id}/edit`;
+  $('quick-add').hidden = task.status === 'archived';
+  fill($('task-head'), html`<h2 id="panel-title" tabindex="-1">${task.title}</h2>
+    <div class="row small" style="margin-top: 8px">${chip(taskStatus(task))}<span>${PRIORITY[task.priority]}</span></div>
+    ${task.description && html`<p class="wrap" style="margin-top: 14px; white-space: pre-line">${task.description}</p>`}
+    <p class="small" style="margin-top: 14px">Created ${ago(task.created_at)}${task.created_by_name && ` by ${task.created_by_name}`}</p>`);
+  fill($('task-progress'), html`<div class="between" style="margin-bottom: 8px"><h3>Subtasks</h3><span class="small">${doneCount(task)} of ${task.subtasks.length} done</span></div>${bar(share(task))}`);
+  const locked = task.status === 'archived' && html`disabled`;
+  fill($('subtasks'), task.subtasks.map((x) => html`<li>
+    <label class="${isDone(x) ? 'is-done' : ''}"><input type="checkbox" data-do="tick" data-id="${x.id}" ${isDone(x) && html`checked`} ${locked}><span>${x.title}</span>${isStarted(x) && chip(subtaskStatus(x))}</label>
+    ${x.description && html`<div class="under small wrap" style="white-space: pre-line">${x.description}</div>`}
+    <div class="under meter"><select class="field" data-do="assign" data-id="${x.id}" aria-label="Person for ${x.title}" ${isDone(x) ? html`disabled` : locked}>${personOptions(x)}</select>
+    <span class="small when ${isLate(x) ? 'late' : ''}">${isDone(x) ? 'Done' : dueText(x, true)}</span></div></li>`));
+}
+
+// Finished work keeps the name of people who have left the team.
+const personOptions = (x) => html`<option value="">No one yet</option>
+  ${x.assigned_to && !members.some((person) => person.id === x.assigned_to) && html`<option value="${x.assigned_to}" selected>${x.assigned_to_name || 'Former member'} (left the team)</option>`}
+  ${members.map((person) => html`<option value="${person.id}" ${person.id === x.assigned_to && html`selected`}>${person.name}</option>`)}`;
+
+/* ---- New and edit form. Once something is typed, refreshes leave it alone. ---- */
+let formFor = null, formTask = null, formTouched = false;
+$('task-form').addEventListener('input', () => {formTouched = true;});
+const option = (value, label, current) => html`<option value="${value}" ${value === current && html`selected`}>${label}</option>`;
+const formRow = (x) => html`<div class="fields" role="group" aria-label="Subtask" data-id="${x.id || ''}">
+  <input class="field" name="title" aria-label="Subtask name" placeholder="What needs doing?" maxlength="255" autocomplete="off" value="${x.title}">
+  <div class="pair"><select class="field" name="person" aria-label="Person">${personOptions(x)}</select>
+  <select class="field" name="priority" aria-label="Subtask priority">${Object.entries(PRIORITY).reverse().map(([value, label]) => option(value, label, x.priority || 'medium'))}</select></div>
+  <label class="meter"><span class="small">Due</span><input class="field" name="deadline" type="datetime-local" value="${WizDeskAPI.toLocalInput(x.deadline)}"></label>
+  <div class="between"><details style="flex: 1" ${x.description && html`open`}><summary>Details</summary><textarea class="field" name="description" aria-label="Subtask details" rows="2" maxlength="10000">${x.description}</textarea></details>
+  <button type="button" class="link small" data-do="dropRow">Remove subtask</button></div></div>`;
+const addRow = (x) => $('form-subtasks').insertAdjacentHTML('beforeend', piece(formRow(x)));
+
+function openForm(task) {
+  const key = task ? task.id : 'new';
+  if (formFor === key && (formTouched || formTask?.updated_at === task?.updated_at)) return;
+  formFor = key;
+  formTouched = false;
+  formTask = task || null;
+  $('form-heading').textContent = task ? 'Edit task' : 'New task';
+  $('form-save').textContent = task ? 'Save changes' : 'Create task';
+  $('form-delete').hidden = !task;
+  $('form-title').value = task?.title || '';
+  $('form-description').value = task?.description || '';
+  $('form-priority').value = task?.priority || 'medium';
+  $('form-error').textContent = '';
+  $('form-subtasks').replaceChildren();
+  (task ? task.subtasks : [{title: ''}]).forEach(addRow);
+}
+function closeForm(goTo) {
+  formFor = null;
+  location.hash = goTo;
+}
+
+function readForm() {
+  const title = $('form-title').value.trim(), subtasks = [];
+  if (!title) throw new Error('Add a task name.');
+  for (const row of $('form-subtasks').children) {
+    const field = (name) => row.querySelector(`[name=${name}]`);
+    const before = formTask?.subtasks.find((x) => x.id === row.dataset.id);
+    const name = field('title').value.trim(), person = field('person').value || null, details = field('description').value;
+    if (field('deadline').validity.badInput) throw new Error('Finish the due date, or clear it.');
+    if (!name && !before && !person && !details && !field('deadline').value) continue;
+    if (!name) throw new Error('Every subtask needs a name.');
+    subtasks.push({
+      ...(before && {id: before.id}), title: name, description: details, priority: field('priority').value,
+      deadline: WizDeskAPI.toUTC(field('deadline').value, before?.deadline),
+      ...(person !== (before?.assigned_to || null) && {assigned_to: person}),
+    });
+  }
+  if (!formTask && !subtasks.length) throw new Error('Add at least one subtask.');
+  return {title, description: $('form-description').value, priority: $('form-priority').value, subtasks};
+}
+
+/* ---- People ---- */
+function drawPeople() {
+  fill($('join-code'), user.team_code);
+  const waiting = pending.length + transfers.length;
+  fill($('people-pills'), pills('people', [['team', 'Team', members.length], ['waiting', 'Waiting', waiting], ['rejected', 'Rejected', rejected.length]]));
+  const views = {
+    team: () => members.length ? html`<table class="table people">
+      <thead><tr><th scope="col" style="width: 34%">Person</th><th scope="col">Open subtasks</th><th scope="col">Completed</th><th scope="col">Joined</th><th scope="col" style="width: 118px"><span class="unseen">Actions</span></th></tr></thead>
+      <tbody>${memberStats().map((x) => html`<tr><th scope="row"><div class="strong">${x.name}</div><div class="small">${x.email}</div></th>
+        <td data-label="Open">${x.open}</td><td data-label="Completed">${x.done}</td><td data-label="Joined">${day(x.approved_at || x.date_joined)}</td>
+        <td class="end"><button type="button" class="quiet" data-do="removeMember" data-id="${x.id}" aria-label="Remove ${x.name}">Remove</button></td></tr>`)}</tbody>
+    </table>` : html`<div class="box note medium">No one is in the team yet. Share the join code to get started.</div>`,
+    waiting: () => waiting ? requests() : html`<div class="box note medium">No one is waiting for approval.</div>`,
+    rejected: () => rejected.length ? html`<ul class="box list medium">${rejected.map((x) => html`<li><div class="strong wrap">${x.name}</div><div class="small wrap">${x.email}${x.rejected_at && `, rejected ${ago(x.rejected_at)}`}</div>
+      <div class="row" style="margin-top: 10px"><button type="button" class="quiet" data-do="approve" data-id="join/${x.id}" aria-label="Approve ${x.name} after all">Approve after all</button>
+      <button type="button" class="quiet danger" data-do="deleteRequest" data-id="${x.id}" aria-label="Delete the request from ${x.name}">Delete request</button></div></li>`)}</ul>`
+      : html`<div class="box note medium">No rejected requests.</div>`,
+  };
+  fill($('people-list'), views[picked.people]());
+}
+
+/* ---- Performance ---- */
+const RANKS = {high: (a, b) => b.rate - a.rate, low: (a, b) => a.rate - b.rate, open: (a, b) => b.open - a.open, name: (a, b) => a.name.localeCompare(b.name)};
+function drawPerformance() {
+  const stats = memberStats().sort(RANKS[$('people-sort').value]), sum = (key) => stats.reduce((total, x) => total + x[key], 0);
+  const team = {all: sum('all'), open: sum('open'), done: sum('done')}, all = rate(team.done, team.all);
+  fill($('team-rate'), html`<div class="between" style="justify-content: flex-start"><strong style="font-size: 26px">${all}%</strong><span>of assigned subtasks are completed</span></div>${bar(all / 100)}
+    <div class="small">${team.done} of ${plural(team.all, 'subtask', 'subtasks')}. ${allTasks.filter(isComplete).length} of ${plural(allTasks.length, 'task is', 'tasks are')} fully completed.</div>`);
+  fill($('performance-list'), stats.length ? html`<table class="table">
+    <thead><tr><th scope="col" style="width: 32%">Person</th><th scope="col" style="width: 13%">Assigned</th><th scope="col" style="width: 13%">Open</th><th scope="col" style="width: 13%">Completed</th><th scope="col">Completion rate</th></tr></thead>
+    <tbody>${stats.map((x) => html`<tr><th scope="row"><span class="strong">${x.name}</span></th><td data-label="Assigned">${x.all}</td><td data-label="Open">${x.open}</td><td data-label="Completed">${x.done}</td>
+      <td class="fill"><div class="meter">${bar(x.rate / 100)}<span style="flex: 0 0 42px; text-align: right">${x.rate}%</span></div></td></tr>`)}</tbody>
+    <tfoot><tr><th scope="row">Whole team</th><td data-label="Assigned">${team.all}</td><td data-label="Open">${team.open}</td><td data-label="Completed">${team.done}</td><td class="end" style="text-align: right">${all}%</td></tr></tfoot>
+  </table>` : note('No one is in the team yet', 'Share the join code on the People screen to get started.'));
+}
+
+/* ---- What the buttons do ---- */
+Object.assign(actions, {
+  resetTasks() {$('task-search').value = ''; picked.tasks = 'active'; draw();},
+  async tick(id, box) {
+    const subtask = findSubtask(id);
+    if (box.checked && !subtask.assigned_to) throw new Error('Choose a person before marking this done.');
+    await setProgress(subtask, box.checked ? 'completed' : subtask.assigned_to ? 'in_progress' : 'not_started');
+  },
+  async assign(id, select) {
+    await call(`/tasks/subtask/${id}/`, 'PUT', {assigned_to: select.value || null});
+    keepTask(await call(`/tasks/${findSubtask(id).task_id}/`));
+  },
+  async addSubtask() {
+    const input = $('quick-title'), title = input.value.trim(), task = allTasks.find((x) => x.id === openId);
+    if (!title) return;
+    keepTask((await call(`/tasks/${task.id}/`, 'PUT', {subtasks: [{title}], expected_updated_at: task.updated_at})).task);
+    input.value = '';
+  },
+  addRow() {formTouched = true; addRow({title: ''}); $('form-subtasks').lastElementChild.querySelector('input').focus();},
+  dropRow(id, button) {formTouched = true; button.closest('.fields').remove(); $('form-title').focus({preventScroll: true});},
+  cancelForm: () => closeForm(formTask ? `#tasks/${formTask.id}` : '#tasks'),
+  async saveTask() {
+    $('form-error').textContent = '';
+    try {
+      const values = readForm(), before = formTask;
+      const task = before ? (await call(`/tasks/${before.id}/`, 'PUT', {
+        ...values, expected_updated_at: before.updated_at,
+        deleted_subtask_ids: before.subtasks.map((x) => x.id).filter((id) => !values.subtasks.some((x) => x.id === id)),
+      })).task : await call('/tasks/', 'POST', values);
+      $('task-search').value = '';
+      picked.tasks = isOver(task) ? 'completed' : 'active';
+      closeForm(`#tasks/${task.id}`);
+      keepTask(task);
+      say(before ? 'Changes saved' : 'Task created');
+    } catch (error) {$('form-error').textContent = explain(error);}
+  },
+  async deleteTask() {
+    const task = formTask;
+    if (!await ask('Delete this task?', `“${task.title}” and its ${plural(task.subtasks.length, 'subtask', 'subtasks')} are deleted for everyone. This cannot be undone.`, 'Delete task')) return;
+    await call(`/tasks/${task.id}/`, 'DELETE');
+    loads++;
+    allTasks = allTasks.filter((x) => x.id !== task.id);
+    closeForm('#tasks');
+    say('Task deleted');
+  },
+  async approve(key) {
+    const [kind, id] = key.split('/'), leaving = transfers.find((x) => x.id === id)?.status === 'PENDING_CURRENT';
+    const name = [...pending, ...rejected].find((x) => x.id === id)?.name || transfers.find((x) => x.id === id)?.member_name;
+    if (kind === 'join') await call('/auth/approve-member/', 'POST', {userId: id});
+    else await call(`/auth/transfer/${id}/process/`, 'POST', {action: 'approve'});
+    say(leaving ? `Approved. The other leader decides next about ${name}.` : `${name} is now in the team`);
+    await load();
+  },
+  async reject(key) {
+    const [kind, id] = key.split('/');
+    if (kind === 'join') await call('/auth/reject-member/', 'POST', {userId: id});
+    else await call(`/auth/transfer/${id}/process/`, 'POST', {action: 'reject'});
+    say(kind === 'join' ? 'Request rejected' : 'Move rejected. They stay in their current team.');
+    await load();
+  },
+  async deleteRequest(id) {
+    if (!await ask('Delete this request?', `${rejected.find((x) => x.id === id).name} disappears from this list. This cannot be undone.`, 'Delete')) return;
+    await call(`/auth/delete-rejected-member/${id}/`, 'DELETE');
+    say('Request deleted');
+    await load();
+  },
+  async removeMember(id) {
+    const {name, open} = memberStats().find((x) => x.id === id);
+    const work = open ? ` Their ${plural(open, 'open subtask becomes', 'open subtasks become')} available for others.` : '';
+    if (!await ask(`Remove ${name}?`, `They lose access to the team.${work}`, 'Remove')) return;
+    await call(`/auth/team/${encodeURIComponent(user.team_code)}/member/${id}/`, 'DELETE');
+    say(`${name} was removed`);
+    await load();
+  },
+  async copyCode() {
+    try {await navigator.clipboard.writeText(user.team_code); say('Join code copied');}
+    catch {say(`Copying did not work. The code is ${user.team_code}`);}
+  },
+  async changeCode() {
+    if (!await ask('Change the join code?', 'The old code stops working at once. People already in the team are not affected.', 'Change code')) return;
+    user.team_code = (await call(`/auth/team/${encodeURIComponent(user.team_code)}/rotate-code/`, 'POST')).team_code;
+    localStorage.setItem('user', JSON.stringify(user));
+    draw();
+    say('Join code changed');
+  },
+});
+boot('leader');

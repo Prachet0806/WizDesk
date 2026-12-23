@@ -1,413 +1,121 @@
-{% load static %}
-<!DOCTYPE html>
-<html lang="en" data-theme="light">
+{% load static %}{# urls.py serves this one page as login, join, create and reset. #}<!DOCTYPE html>
+<html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="WizDesk — team task management. Log in as leader or member.">
-    <title>WizDesk — Log in</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
-    <link rel="stylesheet" href="{% static 'css/base.css' %}">
-    <link rel="stylesheet" href="{% static 'css/components.css' %}">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="WizDesk is a task desk for teams.">
+    <title>{% if screen == "join" %}Join a team{% elif screen == "create" %}Create a team{% elif screen == "reset" %}Reset password{% else %}Log in{% endif %} - WizDesk</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=Inter:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" href="{% static 'css/app.css' %}">
     <link rel="stylesheet" href="{% static 'css/auth.css' %}">
     <script src="{% static 'js/theme.js' %}"></script>
     <script src="{% static 'js/api.js' %}"></script>
-    <script src="{% static 'js/ui.js' %}" defer></script>
-    <style>
-        /* Login v2 — clean split layout, no gradients, full dark-mode support */
-        .login-topbar {
-            width: 100%;
-            max-width: 1120px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            margin-bottom: 28px;
-        }
-        .brand { display: flex; align-items: center; gap: 12px; }
-        .brand-mark {
-            width: 40px; height: 40px; border-radius: 10px;
-            background: var(--color-primary-muted); color: var(--color-primary);
-            display: inline-flex; align-items: center; justify-content: center;
-            font-weight: 700; font-size: 1.25rem;
-        }
-        .brand-name { font-weight: 700; font-size: 1.25rem; color: var(--color-text-primary); }
-        .login-grid {
-            width: 100%; max-width: 1120px;
-            display: grid; grid-template-columns: 1.05fr 1fr;
-            gap: 24px; align-items: stretch;
-        }
-        .hero {
-            background: var(--color-bg-surface);
-            border: 1px solid var(--color-border-default);
-            border-radius: 16px;
-            padding: 36px 32px;
-            box-shadow: var(--shadow-sm);
-        }
-        .hero h1 {
-            font-size: 2rem; line-height: 1.2; letter-spacing: -0.02em;
-            color: var(--color-text-primary); margin: 16px 0 12px;
-        }
-        .hero p.lead { color: var(--color-text-secondary); font-size: 1rem; margin-bottom: 24px; }
-        .hero ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; }
-        .hero li { display: flex; gap: 12px; align-items: flex-start; }
-        .hero .tick {
-            width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0;
-            background: var(--color-primary-muted); color: var(--color-primary);
-            display: inline-flex; align-items: center; justify-content: center;
-        }
-        .hero .tick svg { width: 16px; height: 16px; }
-        .hero li strong { display: block; color: var(--color-text-primary); font-size: 0.95rem; }
-        .hero li span { color: var(--color-text-secondary); font-size: 0.875rem; }
-        .login-card {
-            background: var(--color-bg-surface);
-            border: 1px solid var(--color-border-default);
-            border-radius: 16px;
-            padding: 28px;
-            box-shadow: var(--shadow-sm);
-        }
-        .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--color-bg-surface-muted); border-radius: 10px; padding: 4px; margin-bottom: 20px; }
-        .tabs button {
-            border: 0; background: transparent; border-radius: 8px;
-            padding: 10px; font-weight: 600; font-size: 0.9rem;
-            color: var(--color-text-secondary); cursor: pointer;
-        }
-        .tabs button[aria-selected="true"] { background: var(--color-bg-surface); color: var(--color-text-primary); box-shadow: var(--shadow-sm); }
-        .form-group { margin-bottom: 14px; }
-        .form-group label { display: block; font-size: 0.85rem; font-weight: 600; color: var(--color-text-primary); margin-bottom: 6px; }
-        .input-wrap { position: relative; }
-        .input-wrap input {
-            width: 100%; padding: 11px 40px 11px 14px;
-            border: 1px solid var(--color-border-default); border-radius: 8px;
-            background: var(--color-bg-surface); color: var(--color-text-primary); font-size: 0.95rem;
-        }
-        .input-wrap input:focus { border-color: var(--color-primary); box-shadow: 0 0 0 3px var(--color-primary-muted); outline: none; }
-        .input-wrap .password-toggle, .input-wrap .input-icon {
-            position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
-            width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
-            border-radius: 8px; color: var(--color-text-tertiary); background: transparent; border: 0; cursor: pointer;
-        }
-        .input-wrap .password-toggle:hover { background: var(--color-bg-surface-muted); color: var(--color-text-primary); }
-        .login-card .btn-primary {
-            width: 100%; padding: 12px; font-size: 0.95rem; font-weight: 600;
-            background: var(--color-primary); border: 1px solid var(--color-primary);
-            color: var(--color-primary-text); border-radius: 8px; cursor: pointer;
-        }
-        .login-card .btn-primary:hover:not(:disabled) { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
-        .login-card .btn-primary:disabled { opacity: .65; cursor: wait; }
-        .btn-loading { position: relative; pointer-events: none; }
-        .status-message { border-radius: 8px; padding: 10px 12px; font-size: 0.875rem; margin-top: 12px; border: 1px solid var(--color-border-default); }
-        .status-pending { background: var(--status-pending-bg); color: var(--status-pending-text); border-color: var(--status-pending-border); }
-        .status-rejected, .status-error { background: var(--status-rejected-bg); color: var(--status-rejected-text); border-color: var(--status-rejected-border); }
-        .status-info { background: var(--status-inprogress-bg); color: var(--status-inprogress-text); border-color: var(--status-inprogress-border); }
-        .message { position: fixed; top: 16px; right: 16px; z-index: 500; background: var(--color-bg-surface); border: 1px solid var(--color-border-default); border-radius: 10px; padding: 12px 16px; box-shadow: var(--shadow-lg); font-size: 0.9rem; color: var(--color-text-primary); }
-        .message.success { border-color: var(--status-completed-border); }
-        .message.error { border-color: var(--status-rejected-border); }
-        .register-link { margin-top: 16px; font-size: 0.875rem; color: var(--color-text-secondary); text-align: center; }
-        .login-foot { margin-top: 20px; text-align: center; color: var(--color-text-tertiary); font-size: 0.8rem; }
-        .theme-btn {
-            display: inline-flex; align-items: center; justify-content: center;
-            width: 40px; height: 40px; border-radius: 8px;
-            border: 1px solid var(--color-border-default);
-            background: var(--color-bg-surface); color: var(--color-text-primary); cursor: pointer;
-        }
-        .theme-btn:hover { background: var(--color-bg-surface-muted); }
-        .theme-btn svg { width: 18px; height: 18px; }
-        @media (max-width: 900px) { .login-grid { grid-template-columns: 1fr; } .hero { order: 2; } }
-        @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
-    </style>
-    <link rel="stylesheet" href="{% static 'css/polish.css' %}">
-    <link rel="stylesheet" href="{% static 'css/redesign.css' %}">
 </head>
-<body class="auth-page login-page">
-    <a class="skip-link" href="#login-card">Skip to login</a>
-    <div class="login-topbar">
-        <div class="brand">
-            <span class="brand-mark" aria-hidden="true">W</span>
-            <span class="brand-name">WizDesk</span>
+<body class="auth" data-page="{{ screen }}">
+<aside class="scene" aria-hidden="true">
+    <div class="display word">WizDesk</div>
+    <p class="display line" id="line">{% if screen == "join" %}Your pass to the team{% elif screen == "create" %}Room for your whole team{% elif screen == "reset" %}We will get you back in{% else %}Everyone can see who does what{% endif %}</p>
+    <div class="stage">
+        {% if screen == "login" %}
+        <div>
+            <div class="paper plum card-a"><div class="strong">Fix the sign-up form</div>Arjun, due tomorrow</div>
+            <div class="paper card-b"><div class="strong">Book the venue</div>Lucy, done on Monday</div>
+            <div class="paper card-c">
+                <div class="between" style="margin-bottom: 14px"><span class="display">Prepare release notes</span><span class="small">2 of 3</span></div>
+                <ul>
+                    <li><span class="tick"></span><span>Collect the changes</span><span class="chip d">Alex</span></li>
+                    <li><span class="tick"></span><span>Review the draft</span><span class="chip d">Sam</span></li>
+                    <li><span class="tick no"></span><span>Publish the notes</span><span class="chip n">Available</span></li>
+                </ul>
+            </div>
         </div>
-        <button id="loginThemeToggle" class="theme-btn" type="button" aria-label="Toggle theme">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
-        </button>
+        {% elif screen == "join" %}
+        <div>
+            <svg class="ribbon" viewBox="0 0 200 130"><path d="M20 0l70 118M180 0l-70 118" stroke="var(--accent)" stroke-width="18" fill="none"/></svg>
+            <div class="paper pass">
+                <div class="slot"><span></span></div>
+                <div class="who"><span class="face plum" id="pass-initials">?</span><div class="display one-line" id="pass-name">Your name</div><div class="small">Team member</div></div>
+                <div class="code-line"><strong id="pass-code">--------</strong><span class="chip p" id="pass-state">Not sent</span></div>
+            </div>
+        </div>
+        {% elif screen == "create" %}
+        <div>
+            <div class="paper plum plate"><div class="display" id="plate-team">Your team name</div><div class="one-line" id="plate-leader">Led by you</div></div>
+            <div class="seats"><span id="plate-initials">You</span><span>+</span><span>+</span><span>+</span></div>
+            <div class="seats-note">Share the team code to fill the seats</div>
+        </div>
+        {% else %}
+        <div id="scene-ask">
+            <div class="envelope">
+                <div class="back"></div>
+                <div class="paper"><div class="display">Your reset link</div><div class="small one-line" id="letter-to">For you@example.com</div><span class="plum">Choose a new password</span></div>
+                <svg viewBox="0 0 380 232"><path d="M0 34l190 104L380 34v186a12 12 0 0 1-12 12H12a12 12 0 0 1-12-12z" fill="var(--side-hi)"/><path d="M4 228l150-110M376 228L226 118" stroke="var(--side-ink)" stroke-width="3" fill="none"/></svg>
+            </div>
+        </div>
+        <div id="scene-new" hidden>
+            <svg class="shackle" viewBox="0 0 220 180"><path d="M50 180V92a60 60 0 0 1 120 0v88" fill="none" stroke="var(--side-ink)" stroke-width="26"/></svg>
+            <div class="paper plum lock"><div class="dots" id="dots"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><div id="lock-text">8 more to go</div></div>
+        </div>
+        {% endif %}
     </div>
+    <svg class="mug" viewBox="0 0 200 176"><g fill="none" stroke-width="16"><path d="M66 74H40a20 20 0 0 0-20 20v6a20 20 0 0 0 20 20h26" stroke="rgba(0,0,0,0.28)" transform="translate(6 8)"/><path d="M60 66H36a20 20 0 0 0-20 20v6a20 20 0 0 0 20 20h24" stroke="var(--side-hi)"/></g><circle cx="124" cy="96" r="74" fill="rgba(0,0,0,0.28)"/><circle cx="118" cy="88" r="74" fill="var(--side-hi)"/><circle cx="118" cy="88" r="62" fill="var(--side-ink)"/><circle cx="120" cy="91" r="56" fill="var(--side-2)"/><g fill="none" stroke="var(--side-ink)" stroke-width="5" stroke-linecap="round" opacity="0.75"><path d="M92 96c8-14 20 8 30-4s20 6 28-6"/><path d="M100 116c7-9 15 6 23-3s14 3 20-4"/></g></svg>
+    <svg class="pencil" viewBox="0 0 330 34"><path d="M8 12h262l42 11-42 9H8z" fill="rgba(0,0,0,0.28)"/><path d="M26 2h238v24H26z" fill="var(--accent)"/><path d="M26 10h238v8H26z" fill="var(--on-accent)" opacity="0.22"/><path d="M264 2l44 12-44 12z" fill="var(--side-hi)"/><path d="M294 10l14 4-14 4z" fill="var(--ink)"/><path d="M14 2h14v24H14z" fill="var(--side-ink)"/><path d="M8 2h8v24H8a6 6 0 0 1-6-6V8a6 6 0 0 1 6-6z" fill="var(--side-hi)"/></svg>
+</aside>
 
-    <main class="login-grid">
-        <section class="hero" aria-labelledby="hero-title">
-            <span class="badge badge-neutral">Team task management</span>
-            <h1 id="hero-title">Team tasks with clear ownership</h1>
-            <p class="lead">Leaders assign and track work. Members see what is theirs and report progress in the same workspace.</p>
-            <div class="login-preview" aria-label="Example team task with assigned subtasks">
-                <div class="login-preview-head"><span>Team work</span><span>2 of 3 complete</span></div>
-                <div class="login-preview-task"><span class="ownership-mark" aria-hidden="true"></span><div><strong>Prepare release notes</strong><small>Owned by the team</small></div><span class="preview-status">In progress</span></div>
-                <div class="login-preview-child"><span class="preview-check" aria-hidden="true">✓</span><span>Collect completed changes</span><small>Alex</small></div>
-                <div class="login-preview-child"><span class="preview-check" aria-hidden="true">✓</span><span>Review the draft</span><small>Sam</small></div>
-                <div class="login-preview-child"><span class="preview-open" aria-hidden="true"></span><span>Publish notes</span><small>Available</small></div>
-            </div>
-            <ul>
-                <li>
-                    <span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
-                    <div><strong>Clear ownership</strong><span>Every subtask has one assignee and one status.</span></div>
-                </li>
-                <li>
-                    <span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
-                    <div><strong>Approval flow</strong><span>Join with a team code. Leaders approve in one click.</span></div>
-                </li>
-                <li>
-                    <span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg></span>
-                    <div><strong>Honest progress</strong><span>Task state follows subtask completion automatically.</span></div>
-                </li>
-            </ul>
-        </section>
-
-        <section class="login-card" id="login-card" aria-label="Log in">
-            <div class="tabs" role="tablist" aria-label="Choose login type">
-                <button id="tab-leader" role="tab" aria-selected="true" aria-controls="panel-leader" type="button">Team Leader</button>
-                <button id="tab-member" role="tab" aria-selected="false" aria-controls="panel-member" type="button">Team Member</button>
-            </div>
-
-            <div id="panel-leader" role="tabpanel" aria-labelledby="tab-leader">
-                <form id="leaderLoginForm" novalidate>
-                    <div class="form-group">
-                        <label for="leaderEmail">Email address</label>
-                        <div class="input-wrap">
-                            <input type="email" id="leaderEmail" name="email" placeholder="you@company.com" required autocomplete="email">
-                        </div>
+<main>
+    <div class="holder">
+        {% if screen != "reset" %}
+        <nav class="tabs" id="tabs" aria-label="Log in or sign up">
+            <a href="/index.html"{% if screen == "login" %} aria-current="page"{% endif %}>Log in</a>
+            <a href="/member-register.html"{% if screen == "join" %} aria-current="page"{% endif %}>Join a team</a>
+            <a href="/register-leader.html"{% if screen == "create" %} aria-current="page"{% endif %}>Create a team</a>
+        </nav>
+        {% endif %}
+        <div class="sheet">
+            <form id="form" novalidate>
+                <div>
+                    <h1 id="form-title">{% if screen == "join" %}Join your team{% elif screen == "create" %}Create your team{% elif screen == "reset" %}Reset your password{% else %}Welcome back{% endif %}</h1>
+                    {% if screen == "join" %}<p>Ask your team leader for the code.</p>
+                    {% elif screen == "create" %}<p>You will be the team leader.</p>
+                    {% elif screen == "reset" %}<p id="form-note">Enter your account email and we will send you a link.</p>{% endif %}
+                </div>
+                {% if screen == "join" %}<label class="label">Team code <input class="field" id="code" name="code" autocomplete="off" autocapitalize="characters" maxlength="20"></label>{% endif %}
+                {% if screen == "create" %}<label class="label">Team name <input class="field" id="team" name="team" autocomplete="organization" maxlength="255"></label>{% endif %}
+                {% if screen == "join" or screen == "create" %}<label class="label">Full name <input class="field" id="name" name="name" autocomplete="name" maxlength="255"></label>{% endif %}
+                <label class="label" id="email-row">Email <input class="field" id="email" name="email" type="email" autocomplete="email"></label>
+                <div class="label" id="password-row"{% if screen == "reset" %} hidden{% endif %}>
+                    <label for="password">{% if screen == "reset" %}New password{% else %}Password{% endif %}</label>
+                    <div class="password">
+                        <input class="field" id="password" name="password" type="password" autocomplete="{% if screen == "login" %}current-password{% else %}new-password{% endif %}"{% if screen != "login" %} aria-describedby="password-hint"{% endif %}>
+                        <button type="button" class="quiet" id="peek" aria-pressed="false" aria-label="Show password">Show</button>
                     </div>
-                    <div class="form-group">
-                        <label for="leaderPassword">Password</label>
-                        <div class="input-wrap">
-                            <input type="password" id="leaderPassword" name="password" placeholder="Enter your password" required autocomplete="current-password">
-                            <button type="button" class="password-toggle" onclick="togglePassword('leaderPassword', this)" aria-label="Show password"><svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-closed" hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 6.1A11.8 11.8 0 0 1 12 6c6.5 0 10 6 10 6a14 14 0 0 1-3.1 3.6M6.2 6.9C3.4 8.7 2 12 2 12s3.5 6 10 6c1.3 0 2.5-.2 3.5-.6"/></svg></button>
-                        </div>
-                    </div>
-                    <button type="submit" class="btn-primary">Log in as leader</button>
+                    {% if screen != "login" %}<span class="small" id="password-hint">At least 8 characters.</span>{% endif %}
+                </div>
+                <p class="error" id="error" role="alert"></p>
+                <button type="submit" class="go" id="send">{% if screen == "join" %}Ask to join{% elif screen == "create" %}Create team{% elif screen == "reset" %}Send reset link{% else %}Log in{% endif %}</button>
+            </form>
+            <div id="done" role="status">
+                <div class="stack" id="done-box" style="gap: 16px" hidden>
+                    <h1 id="done-title" tabindex="-1"></h1>
+                    <p id="done-text"></p>
+                    <a class="go" id="done-link" href="/index.html">Go to log in</a>
+                </div>
+            </div>
+            {% if screen == "login" %}<div class="foot"><a class="link" href="/reset-password.html">Forgot your password?</a></div>{% endif %}
+            {% if screen == "reset" %}<div class="foot" id="foot"><a class="link" href="/index.html">Back to log in</a></div>{% endif %}
+            {% if screen == "join" or screen == "create" %}
+            <details class="foot" id="resend" hidden>
+                <summary>No verification email?</summary>
+                <form id="resend-form" novalidate>
+                    <label class="label">Email address for verification <input class="field" id="resend-email" type="email" autocomplete="email"></label>
+                    <button type="submit" class="quiet">Resend verification email</button>
+                    <p id="resend-text" role="status"></p>
                 </form>
-                <div id="leaderStatusMessage" style="display:none;" role="status"></div>
-                <p class="register-link">New leader? <a href="/register-leader.html">Create a workspace</a></p>
-            </div>
-
-            <div id="panel-member" role="tabpanel" aria-labelledby="tab-member" hidden>
-                <form id="memberLoginForm" novalidate>
-                    <div class="form-group">
-                        <label for="memberEmail">Email address</label>
-                        <div class="input-wrap">
-                            <input type="email" id="memberEmail" name="email" placeholder="you@company.com" required autocomplete="email">
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label for="memberPassword">Password</label>
-                        <div class="input-wrap">
-                            <input type="password" id="memberPassword" name="password" placeholder="Enter your password" required autocomplete="current-password">
-                            <button type="button" class="password-toggle" onclick="togglePassword('memberPassword', this)" aria-label="Show password"><svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-closed" hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18M10.6 6.1A11.8 11.8 0 0 1 12 6c6.5 0 10 6 10 6a14 14 0 0 1-3.1 3.6M6.2 6.9C3.4 8.7 2 12 2 12s3.5 6 10 6c1.3 0 2.5-.2 3.5-.6"/></svg></button>
-                        </div>
-                    </div>
-                    <button type="submit" class="btn-primary">Log in as member</button>
-                </form>
-                <div id="memberStatusMessage" style="display:none;" role="status"></div>
-                <p class="register-link">New member? <a href="/member-register.html">Join a team</a></p>
-            </div>
-            <p class="register-link"><a href="/reset-password.html">Forgot your password?</a></p>
-        </section>
-    </main>
-
-    <p class="login-foot">WizDesk</p>
-
-    <script>
-        // API Configuration
-        const API_BASE = '/api';
-
-        // Tabs (progressive enhancement — forms work even without JS tabs)
-        (function initTabs() {
-            const tabLeader = document.getElementById('tab-leader');
-            const tabMember = document.getElementById('tab-member');
-            const panelLeader = document.getElementById('panel-leader');
-            const panelMember = document.getElementById('panel-member');
-            if (!tabLeader || !tabMember) return;
-            function select(which) {
-                const isLeader = which === 'leader';
-                tabLeader.setAttribute('aria-selected', String(isLeader));
-                tabMember.setAttribute('aria-selected', String(!isLeader));
-                panelLeader.hidden = !isLeader;
-                panelMember.hidden = isLeader;
-            }
-            tabLeader.addEventListener('click', () => select('leader'));
-            tabMember.addEventListener('click', () => select('member'));
-        })();
-
-        // Theme toggle (uses shared engine when present)
-        (function initLoginTheme() {
-            const btn = document.getElementById('loginThemeToggle');
-            const MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
-            const SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
-            function paint() {
-                const dark = window.WizDeskTheme ? window.WizDeskTheme.isDark() : document.body.classList.contains('dark-theme');
-                btn.innerHTML = dark ? SUN : MOON;
-            }
-            btn.addEventListener('click', () => {
-                if (window.WizDeskTheme) window.WizDeskTheme.toggle();
-                else document.body.classList.toggle('dark-theme');
-                const dark = window.WizDeskTheme ? window.WizDeskTheme.isDark() : document.body.classList.contains('dark-theme');
-                try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) {}
-                paint();
-            });
-            try {
-                const saved = localStorage.getItem('theme') || localStorage.getItem('wizdesk-theme');
-                if (saved === 'dark' && !window.WizDeskTheme) document.body.classList.add('dark-theme');
-            } catch (e) {}
-            paint();
-            document.addEventListener('themechange', paint);
-        })();
-
-        // Utility Functions
-        const showMessage = (message, type = 'success') => {
-            const messageDiv = document.createElement('div');
-            messageDiv.className = `message ${type}`;
-            messageDiv.setAttribute('role', 'status');
-            messageDiv.textContent = message;
-            document.body.appendChild(messageDiv);
-            setTimeout(() => messageDiv.remove(), 4000);
-        };
-
-        const showStatusMessage = (containerId, message, type = 'info') => {
-            const statusDiv = document.getElementById(containerId);
-            if (!statusDiv) return;
-            statusDiv.innerHTML = `<div class="status-message status-${type}">${message}</div>`;
-            statusDiv.style.display = 'block';
-        };
-
-        const showMemberStatusMessage = (message, type = 'info') => showStatusMessage('memberStatusMessage', message, type);
-        const showLeaderStatusMessage = (message, type = 'info') => showStatusMessage('leaderStatusMessage', message, type);
-
-        const hideStatusMessage = (containerId) => {
-            const statusDiv = document.getElementById(containerId);
-            if (statusDiv) {
-                statusDiv.style.display = 'none';
-                statusDiv.innerHTML = '';
-            }
-        };
-
-        const hideMemberStatusMessage = () => hideStatusMessage('memberStatusMessage');
-        const hideLeaderStatusMessage = () => hideStatusMessage('leaderStatusMessage');
-
-        function togglePassword(inputId, button) {
-            const input = document.getElementById(inputId);
-            const visible = input.type === 'password';
-            input.type = visible ? 'text' : 'password';
-            button.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
-            button.querySelector('.eye-open').hidden = visible;
-            button.querySelector('.eye-closed').hidden = !visible;
-        }
-
-        function setButtonLoading(button, isLoading) {
-            if (!button) return;
-            if (isLoading) {
-                button.dataset.label = button.textContent;
-                button.textContent = 'Signing in…';
-                button.disabled = true;
-                button.classList.add('btn-loading');
-            } else {
-                if (button.dataset.label) button.textContent = button.dataset.label;
-                button.disabled = false;
-                button.classList.remove('btn-loading');
-            }
-        }
-
-        // Check member status before login
-
-
-        // Leader Login
-        const leaderLoginForm = document.getElementById('leaderLoginForm');
-        if (leaderLoginForm) {
-            leaderLoginForm.addEventListener('submit', async (e) => {
-                e.preventDefault();
-                const email = document.getElementById('leaderEmail').value.trim();
-                const password = document.getElementById('leaderPassword').value;
-                const submitButton = leaderLoginForm.querySelector('button[type="submit"]');
-                setButtonLoading(submitButton, true);
-                hideLeaderStatusMessage();
-                try {
-                    const response = await fetch(`${API_BASE}/auth/login/`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ email, password })
-                    });
-                    const result = await response.json();
-                    if (response.ok) {
-                        if (result.user.role !== 'LEADER' && result.user.role !== 'leader') {
-                            showLeaderStatusMessage('Access denied. This account is not a team leader.', 'error');
-                            setButtonLoading(submitButton, false);
-                            return;
-                        }
-                        showMessage('Login successful! Redirecting...', 'success');
-                        localStorage.setItem('user', JSON.stringify(result.user));
-                        setTimeout(() => { window.location.href = 'leader-dashboard.html'; }, 800);
-                    } else {
-                        showLeaderStatusMessage(result.error || 'Login failed', 'error');
-                        setButtonLoading(submitButton, false);
-                    }
-                } catch (error) {
-                    showMessage('Login failed. Please try again.', 'error');
-                    setButtonLoading(submitButton, false);
-                }
-            });
-        }
-
-        // Member Login
-        const memberLoginForm = document.getElementById('memberLoginForm');
-        if (memberLoginForm) {
-            memberLoginForm.addEventListener('submit', async (e) => {
-                e.preventDefault();
-                const email = document.getElementById('memberEmail').value.trim();
-                const password = document.getElementById('memberPassword').value;
-                const submitButton = memberLoginForm.querySelector('button[type="submit"]');
-                setButtonLoading(submitButton, true);
-                hideMemberStatusMessage();
-                try {
-                    const response = await fetch(`${API_BASE}/auth/login/`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ email, password })
-                    });
-                    const result = await response.json();
-                    if (response.ok) {
-                        if (result.user.role === 'LEADER' || result.user.role === 'leader') {
-                            showMemberStatusMessage('Access denied. Please use the Team Leader login form.', 'error');
-                            setButtonLoading(submitButton, false);
-                            return;
-                        }
-                        const roleValue = (result.user.role || '').toLowerCase();
-                        const statusValue = (result.user.status || '').toLowerCase();
-                        if (roleValue === 'member' && statusValue !== 'approved') {
-                            if (statusValue === 'pending') {
-                                showMessage('Your membership is pending approval from the team leader.', 'warning');
-                            } else if (statusValue === 'rejected') {
-                                showMessage('Your membership request was rejected. Please contact your team leader.', 'error');
-                            } else {
-                                showMessage('Unable to login. Please contact your team leader.', 'error');
-                            }
-                            setButtonLoading(submitButton, false);
-                            return;
-                        }
-                        showMessage('Login successful! Redirecting...', 'success');
-                        localStorage.setItem('user', JSON.stringify(result.user));
-                        setTimeout(() => { window.location.href = 'member-dashboard.html'; }, 800);
-                    } else {
-                        showMessage(result.error, 'error');
-                        setButtonLoading(submitButton, false);
-                    }
-                } catch (error) {
-                    showMessage('Login failed. Please try again.', 'error');
-                    setButtonLoading(submitButton, false);
-                }
-            });
-            memberLoginForm.querySelectorAll('input').forEach(input => {
-                input.addEventListener('input', hideMemberStatusMessage);
-            });
-        }
-
-        document.addEventListener('DOMContentLoaded', function() {
-            try { localStorage.removeItem('user'); } catch (e) {}
-        });
-    </script>
+            </details>
+            {% endif %}
+        </div>
+    </div>
+</main>
+<script src="{% static 'js/auth.js' %}"></script>
 </body>
 </html>

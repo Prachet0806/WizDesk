@@ -1,350 +1,56 @@
+{% extends "desk.html" %}
 {% load static %}
-<!DOCTYPE html>
-<html lang="en">
+{% block menu %}
+<a href="#work">My work</a>
+<a href="#available">Available <span class="count" id="free-count" hidden></span></a>
+<a href="#team">Team</a>
+{% endblock %}
+{% block role %}Team member{% endblock %}
+{% block options %}<a href="#move">Move to another team</a>{% endblock %}
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Member Dashboard - WizDesk</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
-    <link rel="stylesheet" href="{% static 'css/base.css' %}">
-    <link rel="stylesheet" href="{% static 'css/components.css' %}">
-    <link rel="stylesheet" href="{% static 'css/dashboard.css' %}">
-    <link rel="stylesheet" href="{% static 'css/sidebar.css' %}">
-    <link rel="stylesheet" href="{% static 'css/toasts.css' %}">
-    <link rel="stylesheet" href="{% static 'member.css' %}">
-    <link rel="stylesheet" href="{% static 'css/polish.css' %}">
-    <link rel="stylesheet" href="{% static 'css/redesign.css' %}">
-    <script src="{% static 'js/theme.js' %}"></script>
-    <script src="{% static 'js/api.js' %}"></script>
-    <script src="{% static 'js/ui.js' %}" defer></script>
-    <script src="{% static 'js/icons.js' %}" defer></script>
-</head>
-
-<body class="dashboard-page member-page">
-    <a class="skip-link" href="#page-content">Skip to content</a>
-    <div class="app-shell">
-        <!-- Sidebar Navigation (V2 shell; data-tab values + badge IDs preserved) -->
-        <aside class="sidebar" id="sidebar" aria-label="Member navigation">
-            <div class="sidebar-header">
-                <span class="sidebar-logo" aria-hidden="true">W</span>
-                <span class="sidebar-title">WizDesk</span>
-            </div>
-            <nav class="sidebar-nav">
-                <div class="sidebar-section">
-                    <div class="sidebar-section-title">Overview</div>
-                    <a class="sidebar-item active" data-tab="overview" href="#overview">
-                        <span class="sidebar-item-icon"><i data-lucide="layout-dashboard"></i></span>
-                        <span class="sidebar-item-label">Overview</span>
-                    </a>
-                </div>
-                <div class="sidebar-section">
-                    <div class="sidebar-section-title">My work</div>
-                    <a class="sidebar-item" data-tab="new-tasks" href="#new-tasks">
-                        <span class="sidebar-item-icon"><i data-lucide="inbox"></i></span>
-                        <span class="sidebar-item-label">New Tasks</span>
-                        <span class="yellow-dot-badge" id="newTasksBadge" style="display: none;"></span>
-                    </a>
-                    <a class="sidebar-item" data-tab="assigned-tasks" href="#assigned-tasks">
-                        <span class="sidebar-item-icon"><i data-lucide="clipboard-list"></i></span>
-                        <span class="sidebar-item-label">My Tasks</span>
-                        <span class="yellow-dot-badge" id="assignedTasksBadge" style="display: none;"></span>
-                    </a>
-                    <a class="sidebar-item" data-tab="active-tasks" href="#active-tasks">
-                        <span class="sidebar-item-icon"><i data-lucide="zap"></i></span>
-                        <span class="sidebar-item-label">In Progress</span>
-                        <span class="yellow-dot-badge" id="activeTasksBadge" style="display: none;"></span>
-                    </a>
-                    <a class="sidebar-item" data-tab="completed-tasks" href="#completed-tasks">
-                        <span class="sidebar-item-icon"><i data-lucide="check-circle"></i></span>
-                        <span class="sidebar-item-label">Completed</span>
-                        <span class="yellow-dot-badge" id="completedTasksBadge" style="display: none;"></span>
-                    </a>
-                </div>
-                <div class="sidebar-section">
-                    <div class="sidebar-section-title">Team</div>
-                    <a class="sidebar-item" data-tab="team-tasks" href="#team-tasks">
-                        <span class="sidebar-item-icon"><i data-lucide="users"></i></span>
-                        <span class="sidebar-item-label">Team Tasks</span>
-                    </a>
-                    <a class="sidebar-item" data-tab="team-transfer" href="#team-transfer">
-                        <span class="sidebar-item-icon"><i data-lucide="repeat"></i></span>
-                        <span class="sidebar-item-label">Team Transfer</span>
-                        <span class="yellow-dot-badge" id="transferBadge" style="display: none;"></span>
-                    </a>
-                </div>
-            </nav>
-            <div class="sidebar-footer">
-                <div class="sidebar-user">
-                    <span class="avatar avatar-sm" id="sidebarAvatar">M</span>
-                    <span class="sidebar-user-label">
-                        <span class="user-name" id="sidebarUserName">Member</span>
-                    </span>
-                </div>
-            </div>
-        </aside>
-
-        <!-- Main Content Area -->
-        <main class="main-content">
-            <header class="topbar">
-                <div class="topbar-left">
-                    <button id="sidebarToggle" class="topbar-action" title="Toggle sidebar" aria-label="Toggle sidebar" onclick="toggleSidebar()">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-                    </button>
-                    <div>
-                        <div class="page-title">My work</div>
-                        <div class="page-subtitle">Manage your assigned tasks and collaborate with your team</div>
-                    </div>
-                </div>
-                <div class="topbar-right">
-                    <span class="user-details" style="text-align:right;">
-                        <span class="user-name" id="userName">Loading...</span>
-                        <span class="user-role">Team Member</span>
-                    </span>
-                    <span class="team-code" id="teamCodeDisplay"></span>
-
-                    <div class="topbar-actions">
-                        <button id="notifBell" class="topbar-action notification-bell" title="Notifications" onclick="toggleNotifDropdown(event)" aria-label="Notifications" aria-haspopup="true">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-                            <span id="notifBadge" class="notification-badge" style="display: none;">0</span>
-                        </button>
-                        <button id="themeToggle" class="topbar-action" title="Toggle theme" onclick="toggleTheme()" aria-label="Toggle theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button>
-                        <button id="logoutBtn" class="btn btn-danger btn-sm">Logout</button>
-                    </div>
-                </div>
-                <div id="notifDropdown" class="notification-dropdown" aria-hidden="true">
-                    <div class="notification-dropdown-header">
-                        <span class="notification-dropdown-title">Notifications</span>
-                        <button class="notification-clear" onclick="clearNotifications(event)">Clear all</button>
-                    </div>
-                    <div id="notifList" class="notification-list">
-                        <div class="notification-empty">No recent notifications</div>
-                    </div>
-                </div>
-            </header>
-
-            <div class="page-content" id="page-content">
-                <!-- ===== OVERVIEW TAB ===== -->
-                <div id="overview" class="tab-content active">
-                    <div class="stats-grid">
-                        <div class="stat-card">
-                            <div class="stat-number" id="totalAssigned">0</div>
-                            <div>Total assigned</div>
-                        </div>
-                        <div class="stat-card inprogress">
-                            <div class="stat-number" id="inProgressCount">0</div>
-                            <div>In progress</div>
-                        </div>
-                        <div class="stat-card completed">
-                            <div class="stat-number" id="completedCount">0</div>
-                            <div>Completed</div>
-                        </div>
-                        <div class="stat-card">
-                            <div class="stat-number" id="availableTasks">0</div>
-                            <div>Available tasks</div>
-                        </div>
-                    </div>
-
-                    <div class="section">
-                        <h2><i data-lucide="alert-triangle"></i> Due soon</h2>
-                        <div id="dueSoonTasks" class="task-list">
-                            <div class="empty-state">
-                                <div class="icon"><i data-lucide="clock"></i></div>
-                                <h3>No pressing deadlines</h3>
-                                <p>You have no tasks due in the next 3 days</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="section">
-                        <h2><i data-lucide="clipboard-list"></i> My recent tasks</h2>
-                        <div id="recentTasks" class="task-list">
-                            <div class="empty-state">
-                                <div class="icon"><i data-lucide="inbox"></i></div>
-                                <h3>No tasks yet</h3>
-                                <p>Your assigned tasks will appear here</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="section">
-                        <h2><i data-lucide="zap"></i> Quick actions</h2>
-                        <div
-                            class="member-quick-actions">
-                            <button class="btn btn-primary" onclick="showTab('new-tasks')">
-                                View New Tasks
-                            </button>
-                            <button class="btn btn-secondary" onclick="showTab('active-tasks')">
-                                Continue Working
-                            </button>
-                            <button class="btn btn-secondary" onclick="showTab('completed-tasks')">
-                                View Completed
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- ===== NEW TASKS TAB ===== -->
-                <div id="new-tasks" class="tab-content" style="display: none;">
-                    <div class="section">
-                        <div class="section-header"
-                            style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px;">
-                            <h2 style="display:flex;align-items:center;gap:8px;"><i data-lucide="inbox"></i> Available Tasks</h2>
-                            <div style="display: flex; gap: 10px; align-items: center;">
-                                <input type="text" class="search-input" style="width: 250px; margin-bottom: 0;" placeholder="Search available tasks..." onkeyup="handleTaskSearch(this.value, 'newTasksList')">
-                                <button class="btn btn-primary" onclick="loadNewTasks()">
-                                    Refresh
-                                </button>
-                            </div>
-                        </div>
-                        <p style="color: #666; margin-bottom: 20px;">These tasks are available for any team member to
-                            take. Click "Take Task" to assign it to yourself.</p>
-                        <div id="newTasksList" class="task-list">
-                            <!-- New tasks will be loaded here -->
-                        </div>
-                    </div>
-                </div>
-
-                <!-- ===== ASSIGNED TASKS TAB ===== -->
-                <div id="assigned-tasks" class="tab-content" style="display: none;">
-                    <div class="section">
-                        <div class="section-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                            <h2 style="display:flex;align-items:center;gap:8px;"><i data-lucide="clipboard-list"></i> My Assigned Tasks</h2>
-                            <input type="text" class="search-input" style="width: 250px; margin-bottom: 0;" placeholder="Search my tasks..." onkeyup="handleTaskSearch(this.value, 'assignedTasksList')">
-                        </div>
-                        <div id="assignedTasksList" class="task-list">
-                            <!-- Assigned tasks will be loaded here -->
-                        </div>
-                    </div>
-                </div>
-
-                <!-- ===== ACTIVE TASKS TAB ===== -->
-                <div id="active-tasks" class="tab-content" style="display: none;">
-                    <div class="section">
-                        <h2 style="display:flex;align-items:center;gap:8px;"><i data-lucide="zap"></i> Tasks In Progress</h2>
-                        <div id="activeTasksList" class="task-list">
-                            <!-- Active tasks will be loaded here -->
-                        </div>
-                    </div>
-                </div>
-
-                <!-- ===== COMPLETED TASKS TAB ===== -->
-                <div id="completed-tasks" class="tab-content" style="display: none;">
-                    <div class="section">
-                        <h2 style="display:flex;align-items:center;gap:8px;"><i data-lucide="check-circle-2"></i> Completed Tasks</h2>
-                        <div id="completedTasksList" class="task-list">
-                            <!-- Completed tasks will be loaded here -->
-                        </div>
-                    </div>
-                </div>
-
-                <!-- ===== TEAM TASKS TAB ===== -->
-                <div id="team-tasks" class="tab-content" style="display: none;">
-                    <div class="section">
-                        <h2 style="display:flex;align-items:center;gap:8px;"><i data-lucide="users"></i> All Team Tasks</h2>
-                        <p style="color: #666; margin-bottom: 20px;">View all tasks in your team, their progress, and
-                            who is working on them.</p>
-                        <div id="teamTasksList" class="task-list">
-                            <!-- Team tasks will be loaded here -->
-                        </div>
-                    </div>
-                </div>
-
-                <!-- ===== TEAM TRANSFER TAB ===== -->
-                <div id="team-transfer" class="tab-content" style="display: none;">
-                    <div class="section">
-                        <h2 style="display:flex;align-items:center;gap:8px;"><i data-lucide="arrow-right-left"></i> Request Team Transfer</h2>
-                        <p style="color: var(--text-secondary); margin-bottom: 20px;">
-                            Want to move to another team? Enter the team code of your prospective team.
-                            Your transfer will require approval from your <strong>current lead</strong> and your <strong>future lead</strong>.
-                        </p>
-
-                        <div class="transfer-form-card" style="max-width: 500px; background: var(--bg-primary); padding: 25px; border-radius: 12px; border: 1px solid var(--border-color);">
-                            <div class="form-group" style="margin-bottom: 20px;">
-                                <label class="form-label" style="display: block; margin-bottom: 8px; font-weight: 600;">Future Team Code</label>
-                                <input type="text" id="transferTeamCode" class="search-input" placeholder="e.g. ABC123" style="text-transform: uppercase; width: 100%; padding: 12px; border: 2px solid var(--border-color); border-radius: 8px; background: var(--input-bg); color: var(--text-primary);">
-                            </div>
-                            <button class="btn btn-primary" onclick="requestTransfer()" id="requestTransferBtn" style="width: 100%;">
-                                Initiate Transfer
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="section">
-                        <h2 style="display:flex;align-items:center;gap:8px;"><i data-lucide="clipboard-list"></i> Transfer Requests Status</h2>
-                        <div id="transferRequestsList" class="task-list">
-                            <!-- Transfer requests will be loaded here -->
-                            <div class="empty-state">
-                                <div class="icon"><i data-lucide="scroll"></i></div>
-                                <h3>No transfer history</h3>
-                                <p>Your team transfer requests will appear here</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </main>
+{% block screens %}
+<div class="screen" data-screen="work" hidden>
+    <div class="pills" id="work-pills" role="group" aria-label="Show"></div>
+    <div class="columns">
+        <div class="wide" id="work-list"></div>
+        <section class="narrow stack" id="free-few" aria-labelledby="free-title">
+            <div class="between"><h2 id="free-title">Free to take</h2><a class="strong" href="#available" id="free-all"></a></div>
+            <div id="free-few-list"></div>
+        </section>
     </div>
+</div>
 
-    <!-- ===== MODALS ===== -->
+<div class="screen" data-screen="available" hidden>
+    <p class="medium">Subtasks nobody has yet. Take one and it moves to My work, already started.</p>
+    <div class="medium" id="free-list"></div>
+</div>
 
-    <!-- Confirmation Modal -->
-    <div id="confirmModal" class="modal">
-        <div class="modal-content" style="max-width: 400px; text-align: center;">
-            <div class="modal-header">
-                <h2 id="confirmTitle">Confirm Action</h2>
-                <span class="close" onclick="closeModal('confirmModal')">&times;</span>
-            </div>
-            <div class="modal-body" style="padding: 20px 0;">
-                <p id="confirmMessage" style="font-size: 1.1rem; color: var(--text-primary);">Are you sure you want to proceed?</p>
-            </div>
-            <div class="modal-footer" style="display: flex; gap: 10px; justify-content: center; margin-top: 20px;">
-                <button class="btn btn-outline" onclick="closeModal('confirmModal')" style="flex: 1;">Cancel</button>
-                <button id="confirmProceedBtn" class="btn btn-primary" style="flex: 1;">Proceed</button>
-            </div>
-        </div>
+<div class="screen" data-screen="team" hidden>
+    <div class="pills" id="team-pills" role="group" aria-label="Show"></div>
+    <div id="team-list"></div>
+</div>
+
+<div class="screen" data-screen="move" hidden>
+    <div class="screen" style="max-width: 560px">
+        <p>Ask the other team’s leader for their team code. Your leader approves first, then theirs. When you move, your unfinished subtasks stay behind for this team.</p>
+        <form class="stack" data-do="move" novalidate>
+            <label class="label">Code of the team you want to join
+                <input class="field code" id="move-code" autocomplete="off" maxlength="20" style="margin: 0; text-transform: uppercase">
+            </label>
+            <p class="error" id="move-error" role="alert"></p>
+            <button type="submit" class="go" style="justify-self: start">Ask to move</button>
+        </form>
+        <section class="stack" aria-labelledby="moves-title"><h2 id="moves-title">Your requests</h2><div id="moves"></div></section>
     </div>
+</div>
+{% endblock %}
 
-    <!-- Task Details Modal -->
-    <div id="taskDetailsModal" class="modal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2>Task Details</h2>
-                <span class="close" onclick="closeModal('taskDetailsModal')">&times;</span>
-            </div>
-            <div class="modal-body">
-                <div id="taskDetailsContent">
-                    <!-- Task details will be loaded here -->
-                </div>
-            </div>
-        </div>
-    </div>
+{% block panel %}
+<div>
+    <div><a class="quiet back" id="panel-back">Back to list</a></div>
+    <div id="task-head"></div>
+    <ul class="subtasks" id="subtasks"></ul>
+</div>
+{% endblock %}
 
-    <!-- Confirmation Modal -->
-    <div id="confirmationModal" class="modal">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2 id="confirmationTitle">Confirm Action</h2>
-                <span class="close" onclick="closeModal('confirmationModal')">&times;</span>
-            </div>
-            <div class="modal-body">
-                <p id="confirmationMessage">Are you sure you want to perform this action?</p>
-                <div class="confirmation-actions">
-                    <button id="confirmCancel" class="btn btn-danger" style="flex: 1;">
-                        Cancel
-                    </button>
-                    <button id="confirmAction" class="btn btn-success" style="flex: 1;">
-                        Confirm
-                    </button>
-                </div>
-            </div>
-        </div>
-    </div>
-
-
-<script src="{% static 'js/dashboard.js' %}"></script>
-<script src="{% static 'js/member-dashboard.js' %}"></script>
-</body>
-
-</html>
+{% block script %}<script src="{% static 'js/member-dashboard.js' %}"></script>{% endblock %}

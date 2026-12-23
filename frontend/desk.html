@@ -1,0 +1,64 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>WizDesk</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+    <link rel="stylesheet" href="{% static 'css/app.css' %}">
+    <script src="{% static 'js/theme.js' %}"></script>
+    <script src="{% static 'js/api.js' %}"></script>
+</head>
+<body>
+<a class="go skip" href="#" data-do="skip">Skip to content</a>
+<div class="desk" id="desk">
+    <div class="side">
+        <div class="brand"><strong>WizDesk</strong><span id="team-name"></span></div>
+        <nav class="menu" aria-label="Main">{% block menu %}{% endblock %}</nav>
+        <details class="account" id="account">
+            <summary>
+                <span class="unseen">Account</span>
+                <span class="avatar" id="my-initials" aria-hidden="true"></span>
+                <span class="whoami"><strong id="my-name"></strong>{% block role %}{% endblock %}</span>
+            </summary>
+            <div class="options">
+                <button type="button" data-do="theme" id="theme"></button>
+                {% block options %}{% endblock %}
+                <button type="button" data-do="logout">Log out</button>
+            </div>
+        </details>
+    </div>
+
+    <main class="page">
+        <header class="top">
+            <h1 id="heading" tabindex="-1">WizDesk</h1>
+            {% block action %}{% endblock %}
+        </header>
+        <div id="state" class="box note" role="status">Loading…</div>
+        {% block screens %}{% endblock %}
+    </main>
+
+    <aside class="panel" id="panel" aria-labelledby="panel-title" hidden>{% block panel %}{% endblock %}</aside>
+</div>
+
+<div role="status"><div class="toast" id="toast" hidden>
+    <span id="toast-text"></span>
+    <button type="button" data-do="undo" id="undo">Undo</button>
+    <button type="button" data-do="hideToast">Close</button>
+</div></div>
+
+<dialog id="ask" role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-text">
+    <form method="dialog">
+        <h2 id="ask-title"></h2>
+        <p id="ask-text"></p>
+        <div class="row">
+            <button class="go" id="ask-yes" value="yes"></button>
+            <button class="quiet" value="" autofocus>Cancel</button>
+        </div>
+    </form>
+</dialog>
+
+<script src="{% static 'js/desk.js' %}"></script>
+{% block script %}{% endblock %}
+</body>
+</html>

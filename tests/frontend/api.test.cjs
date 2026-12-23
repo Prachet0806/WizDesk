@@ -5,21 +5,26 @@ const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../../frontend/js/api.js'), 'utf8');
 
-test('leader task lists follow subtask progress, including stale status fields', () => {
-  const dashboard = fs.readFileSync(path.join(__dirname, '../../frontend/js/leader-dashboard.js'), 'utf8');
-  const progress = dashboard.match(/function calculateProgress\(task\) \{[\s\S]*?\n        \}/)?.[0];
-  const status = dashboard.match(/function displayTaskStatus\(task\) \{[\s\S]*?\n        \}/)?.[0];
-  assert.ok(progress && status);
-  const context = vm.createContext({});
-  vm.runInContext(`${progress}\n${status}`, context);
+test('task lists follow subtask progress, including stale status fields', () => {
+  const read = (name) => fs.readFileSync(path.join(__dirname, `../../frontend/js/${name}.js`), 'utf8');
+  const noop = () => {};
+  const context = vm.createContext({window: {addEventListener: noop}, document: {addEventListener: noop}});
+  vm.runInContext(read('desk'), context);
+  vm.runInContext(read('leader-dashboard').match(/^const rate = .*$/m)[0], context);
+  const run = (code, task) => {context.task = task; return vm.runInContext(code, context);};
   const finished = {status: 'active', subtasks: [{status: 'taken', progress: 'completed'}]};
-  const unfinished = {status: 'active', subtasks: [{status: 'completed', progress: 'testing'}]};
-  assert.equal(context.calculateProgress(finished), 100);
-  assert.equal(context.displayTaskStatus(finished), 'completed');
-  assert.equal(context.calculateProgress(unfinished), 0);
-  assert.equal(context.displayTaskStatus(unfinished), 'active');
-  const many = {status: 'active', subtasks: Array.from({length: 200}, (_, i) => ({progress: i < 199 ? 'completed' : 'testing'}))};
-  assert.equal(context.calculateProgress(many), 99);
+  const unfinished = {status: 'active', subtasks: [{status: 'completed', progress: 'testing', assigned_to: 'a'}]};
+  assert.equal(run('taskStatus(task)[0]', finished), 'Completed');
+  assert.equal(run('taskStatus(task)[0]', {...finished, status: 'archived'}), 'Archived');
+  assert.equal(run('taskStatus(task)[0]', {status: 'completed', subtasks: []}), 'Completed');
+  assert.equal(run('taskStatus(task)[0]', unfinished), 'In progress');
+  assert.equal(run('share(task)', unfinished), 0);
+  assert.equal(run('taskStatus(task)[0]', {status: 'active', subtasks: [{progress: 'assigned', assigned_to: 'a', deadline: '2020-01-01T00:00:00Z'}]}), 'Overdue');
+  assert.equal(run('taskStatus(task)[0]', {status: 'active', subtasks: [{progress: 'not_started', assigned_to: null}]}), 'Available');
+  assert.equal(run('rate(199, 200)'), 99);
+  assert.equal(run('rate(200, 200)'), 100);
+  assert.equal(run('rate(0, 0)'), 0);
+  assert.equal(run('html`<b title="${task}">${[task]}</b>${false}`.text', `<i>"'&`), '<b title="&#60;i&#62;&#34;&#39;&#38;">&#60;i&#62;&#34;&#39;&#38;</b>');
 });
 
 function client(fetch) {
@@ -197,20 +202,14 @@ test('all frontend scripts parse and every template asset points to an existing 
   }
 });
 
-test('dashboard inline controls resolve to dashboard functions', () => {
+test('every control on the dashboards has an action, and none uses inline scripts', () => {
   const root = path.join(__dirname, '../../frontend');
+  const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
   for (const role of ['leader', 'member']) {
-    const html = fs.readFileSync(path.join(root, `${role}-dashboard.html`), 'utf8');
-    const script = fs.readFileSync(path.join(root, 'js', `${role}-dashboard.js`), 'utf8');
-    const shared = fs.readFileSync(path.join(root, 'js/dashboard.js'), 'utf8');
-    const source = `${html}\n${shared}\n${script}`;
-    const declared = new Set([...source.matchAll(/\b(?:async\s+)?function\s+([\w$]+)\s*\(/g)].map(match => match[1]));
-    const handlers = [...source.matchAll(/\b(?:onclick|onkeyup|onchange|onsubmit)\s*=\s*"([^"]*)"/g)];
-    assert.ok(handlers.length > 10, `${role}: expected dashboard controls`);
-    for (const [, expression] of handlers) {
-      for (const [, name] of expression.matchAll(/(?<![.\w$])([\w$]+)\s*\(/g)) {
-        assert.ok(declared.has(name), `${role}: ${name} is called by ${expression} but is not defined`);
-      }
-    }
+    const source = ['desk.html', `${role}-dashboard.html`, 'js/desk.js', `js/${role}-dashboard.js`].map(read).join('\n');
+    const used = new Set([...source.matchAll(/data-do="(\w+)"/g)].map((match) => match[1]));
+    assert.ok(used.size > 8, `${role}: expected dashboard controls`);
+    for (const name of used) assert.match(source, new RegExp(`^  (async )?${name}[(:,]`, 'm'), `${role}: ${name} has no action`);
+    assert.doesNotMatch(source, /\son(click|change|submit|input|key\w+)\s*=/);
   }
 });
