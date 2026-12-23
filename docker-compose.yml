@@ -34,6 +34,7 @@ services:
       CSRF_TRUSTED_ORIGINS: http://localhost:8000
       FRONTEND_URL: http://localhost:8000
       EMAIL_VERIFICATION_REQUIRED: "False"
+      NUM_PROXIES: "0"
     command: ["python", "manage.py", "migrate", "--noinput"]
     depends_on:
       db:
@@ -42,6 +43,8 @@ services:
     image: wizdesk:local
     build: .
     environment: *backend_env
+    # The image default is Render's start script; "migrate" already does its database work.
+    command: ["gunicorn", "--config", "/app/gunicorn.conf.py", "wizdesk_backend.wsgi:application"]
     ports:
       - "8000:8000"
     depends_on:

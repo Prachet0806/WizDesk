@@ -202,7 +202,8 @@ test('dashboard inline controls resolve to dashboard functions', () => {
   for (const role of ['leader', 'member']) {
     const html = fs.readFileSync(path.join(root, `${role}-dashboard.html`), 'utf8');
     const script = fs.readFileSync(path.join(root, 'js', `${role}-dashboard.js`), 'utf8');
-    const source = `${html}\n${script}`;
+    const shared = fs.readFileSync(path.join(root, 'js/dashboard.js'), 'utf8');
+    const source = `${html}\n${shared}\n${script}`;
     const declared = new Set([...source.matchAll(/\b(?:async\s+)?function\s+([\w$]+)\s*\(/g)].map(match => match[1]));
     const handlers = [...source.matchAll(/\b(?:onclick|onkeyup|onchange|onsubmit)\s*=\s*"([^"]*)"/g)];
     assert.ok(handlers.length > 10, `${role}: expected dashboard controls`);

@@ -180,7 +180,10 @@ class ConcurrentMutationTests(TransactionTestCase):
                     self.leader,
                     "put",
                     f"/api/tasks/{self.task.pk}/",
-                    {"title": "Edited under load"},
+                    {
+                        "title": "Edited under load",
+                        "expected_updated_at": self.task.updated_at.isoformat(),
+                    },
                 ),
                 (
                     self.first,
@@ -196,10 +199,16 @@ class ConcurrentMutationTests(TransactionTestCase):
                 ),
             ]
         )
-        self.assertEqual(outcomes, [200, 200, 404])
+        # A completion that lands first makes the leader's revision stale.
+        self.assertIn(outcomes[0], (200, 409))
+        self.assertEqual(outcomes[1:], [200, 404])
+        original_title = self.task.title
         self.task.refresh_from_db()
         child.refresh_from_db()
-        self.assertEqual(self.task.title, "Edited under load")
+        self.assertEqual(
+            self.task.title,
+            "Edited under load" if outcomes[0] == 200 else original_title,
+        )
         self.assertEqual(self.task.status, Task.Status.COMPLETED)
         self.assertEqual(child.progress, Subtask.Progress.COMPLETED)
 

@@ -82,12 +82,3 @@ class TeamTransferRequestSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-
-
-class ProcessTransferSerializer(serializers.Serializer):
-    action = serializers.ChoiceField(choices=["approve", "reject"])
-
-    def validate_action(self, value):
-        if value not in ["approve", "reject"]:
-            raise serializers.ValidationError("Action must be 'approve' or 'reject'.")
-        return value

@@ -22,7 +22,6 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from rest_framework_simplejwt.exceptions import InvalidToken
 from rest_framework_simplejwt.tokens import RefreshToken, TokenError
-from rest_framework_simplejwt.views import TokenRefreshView
 from tasks.services import Conflict, release_unfinished
 
 from .api import ObjectAPIView as APIView
@@ -236,7 +235,25 @@ class RegistrationView(PublicView):
         accepted = generic if settings.EMAIL_VERIFICATION_REQUIRED else accepted_without_email
         try:
             with transaction.atomic():
-                if User.objects.filter(email__iexact=data["email"]).exists():
+                existing = (
+                    User.objects.select_for_update()
+                    .filter(email__iexact=data["email"])
+                    .first()
+                )
+                if existing:
+                    # A member without a team may apply again. The password proves
+                    # ownership; the response never reveals whether it matched.
+                    if (
+                        self.role == User.Role.MEMBER
+                        and existing.role == User.Role.MEMBER
+                        and existing.team_id is None
+                        and existing.is_active
+                        and existing.check_password(data["password"])
+                    ):
+                        existing.team = team
+                        existing.status = User.Status.PENDING
+                        existing.save(update_fields=["team", "status"])
+                        record_audit(existing, team, "membership.reapplied", existing)
                     return Response(accepted, status=202)
                 user = User.objects.create_user(
                     username=secrets.token_hex(16),
@@ -402,13 +419,6 @@ class PasswordResetConfirmView(PublicView):
         return Response({"message": "Password updated. Sign in again."})
 
 
-class CheckMemberStatusView(PublicView):
-    throttle_scope = "auth"
-
-    def post(self, request):
-        return Response({"message": "Sign in to check your membership status."})
-
-
 class LoginView(PublicView):
     throttle_scope = "auth"
 
@@ -437,32 +447,42 @@ class LoginView(PublicView):
             return Response(
                 {"error": "An approved team membership is required."}, status=403
             )
-        team_code = request.data.get("teamCode") or request.data.get("team_code")
-        if team_code and team_code != user.team.code:
-            return Response(
-                {"error": "Invalid team code for this account."}, status=401
-            )
         refresh = RefreshToken.for_user(user)
         data = UserSerializer(user).data
         data.update(team_code=user.team.code, team_name=user.team.name)
         response = Response({"user": data})
-        set_auth_cookies(response, refresh)
+        set_auth_cookies(response, refresh.access_token, refresh)
         get_token(request._request)
         return response
 
 
-def set_auth_cookies(response, refresh):
-    response.set_cookie("wizdesk_access", str(refresh.access_token), httponly=True, secure=not settings.DEBUG, samesite="Lax", path="/")
-    response.set_cookie("wizdesk_refresh", str(refresh), httponly=True, secure=not settings.DEBUG, samesite="Lax", path="/api/token/refresh/")
+# Browsers must send the refresh cookie to both token refresh and logout.
+REFRESH_COOKIE_PATH = "/api/"
+
+
+def set_auth_cookies(response, access, refresh=None):
+    options = {"httponly": True, "secure": not settings.DEBUG, "samesite": "Lax"}
+    response.set_cookie("wizdesk_access", str(access), path="/", **options)
+    if refresh:
+        response.set_cookie(
+            "wizdesk_refresh", str(refresh), path=REFRESH_COOKIE_PATH, **options
+        )
+
+
+def clear_auth_cookies(response):
+    response.delete_cookie("wizdesk_access", path="/")
+    response.delete_cookie("wizdesk_refresh", path=REFRESH_COOKIE_PATH)
 
 
 class CsrfCookieView(PublicView):
+    throttle_classes = []  # Every page load needs it; colleagues share an address.
+
     def get(self, request):
         return Response({"csrfToken": get_token(request._request)})
 
 
 class EligibleTokenRefreshView(PublicView):
-    throttle_scope = "auth"
+    throttle_classes = []  # Needs a signed token, so there is nothing to guess.
 
     @staticmethod
     def reject_refresh():
@@ -470,8 +490,7 @@ class EligibleTokenRefreshView(PublicView):
             {"detail": "Refresh token is invalid or expired."},
             status=status.HTTP_401_UNAUTHORIZED,
         )
-        response.delete_cookie("wizdesk_access", path="/")
-        response.delete_cookie("wizdesk_refresh", path="/api/token/refresh/")
+        clear_auth_cookies(response)
         return response
 
     def post(self, request):
@@ -488,9 +507,7 @@ class EligibleTokenRefreshView(PublicView):
             return self.reject_refresh()
         data = serializer.validated_data
         response = Response({"refreshed": True})
-        response.set_cookie("wizdesk_access", data["access"], httponly=True, secure=not settings.DEBUG, samesite="Lax", path="/")
-        if data.get("refresh"):
-            response.set_cookie("wizdesk_refresh", data["refresh"], httponly=True, secure=not settings.DEBUG, samesite="Lax", path="/api/token/refresh/")
+        set_auth_cookies(response, data["access"], data.get("refresh"))
         return response
 
 
@@ -507,8 +524,7 @@ class LogoutView(APIView):
         except (TokenError, TypeError):
             pass  # Idempotent logout, including expired tokens.
         response = Response(status=204)
-        response.delete_cookie("wizdesk_access", path="/")
-        response.delete_cookie("wizdesk_refresh", path="/api/token/refresh/")
+        clear_auth_cookies(response)
         return response
 
 
@@ -605,34 +621,6 @@ class RotateTeamCodeView(APIView):
         raise Conflict("Could not allocate a new team code. Try again.")
 
 
-class TeamApprovedMembersView(APIView):
-    permission_classes = [IsApprovedTeamMember]
-
-    def get(self, request, team_code):
-        if not request.user.team or request.user.team.code != team_code:
-            return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
-        qs = (
-            User.objects.select_related("team")
-            .filter(
-                team__code=team_code, status=User.Status.APPROVED, role=User.Role.MEMBER
-            )
-            .annotate(
-                assigned_tasks=Count(
-                    "assigned_subtasks",
-                    filter=Q(assigned_subtasks__task__team=request.user.team),
-                ),
-                completed_tasks=Count(
-                    "assigned_subtasks",
-                    filter=Q(
-                        assigned_subtasks__task__team=request.user.team,
-                        assigned_subtasks__progress="completed",
-                    ),
-                ),
-            )
-        )
-        return paginated(request, qs.order_by("date_joined", "pk"), UserSerializer)
-
-
 class TeamPendingRequestsView(APIView):
     permission_classes = [permissions.IsAuthenticated, IsTeamLeader]
 
@@ -715,14 +703,6 @@ class RejectMemberView(APIView):
             return Response(
                 {"error": "Member not found"}, status=status.HTTP_404_NOT_FOUND
             )
-
-
-class ApproveRejectedMemberView(APIView):
-    permission_classes = [permissions.IsAuthenticated, IsTeamLeader]
-    throttle_scope = "mutation"
-
-    def post(self, request):
-        return ApproveMemberView().post(request)
 
 
 class DeleteRejectedMemberView(APIView):

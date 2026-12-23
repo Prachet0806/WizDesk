@@ -7,8 +7,8 @@ backlog = 2048
 
 # Worker processes
 workers = int(os.getenv("WEB_CONCURRENCY", "1"))
-worker_class = "sync"
-worker_connections = 1000
+worker_class = "gthread"  # Threads keep one slow email from blocking everyone.
+threads = 4
 timeout = 120
 keepalive = 2
 

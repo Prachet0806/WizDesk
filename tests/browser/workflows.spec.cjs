@@ -5,7 +5,6 @@ async function login(page, role) {
   if (role === 'member') await page.locator('#tab-member').click();
   await page.locator(`#${role}Email`).fill(`${role}@example.com`);
   await page.locator(`#${role}Password`).fill('OceanWaves!2031');
-  await page.locator(`#${role}TeamCode`).fill('BROWSE');
   await page.locator(`#${role}LoginForm button[type=submit]`).click();
   await expect(page).toHaveURL(new RegExp(`${role}-dashboard`));
   await expect(page.locator('#teamCodeDisplay')).toHaveText('BROWSE');
@@ -87,7 +86,11 @@ test('member groups equal task titles separately and logout removes credentials'
   await expect(page.locator('#assignedTasksList .task-title', {hasText: 'Independent Equal Title'})).toHaveCount(2);
   await page.locator('#logoutBtn').click();
   await expect(page.locator('#confirmationModal')).toBeVisible();
-  await page.locator('#confirmAction').click();
+  const [logout] = await Promise.all([
+    page.waitForRequest('**/api/auth/logout/'),
+    page.locator('#confirmAction').click()
+  ]);
+  expect((await logout.allHeaders()).cookie).toContain('wizdesk_refresh=');
   await expect(page).toHaveURL(/index.html/);
   expect(await page.evaluate(() => localStorage.getItem('user'))).toBeNull();
 });
@@ -150,9 +153,9 @@ test('leader sees completed parent tasks with no subtasks in management and Comp
   await expect(page.locator('#completedTasksList .task-card', {hasText: 'Completed without children regression'})).toBeVisible();
 
   const childTask = await page.evaluate(async () => {
-    const membersResponse = await fetch('/api/auth/team/BROWSE/members/');
+    const membersResponse = await fetch('/api/auth/team/BROWSE/all-members/');
     const payload = await membersResponse.json();
-    const members = Array.isArray(payload) ? payload : payload.results;
+    const members = (Array.isArray(payload) ? payload : payload.results).filter(member => member.role === 'MEMBER');
     if (!membersResponse.ok || !Array.isArray(members) || members.length === 0) {
       throw new Error('Expected an approved team member in browser fixtures');
     }
@@ -276,4 +279,78 @@ test('login and task dashboards fit a narrow mobile viewport', async ({page}) =>
   await login(page, 'member');
   await expect(page.locator('#sidebarToggle')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('leader keeps assignee choices, sort, search and notifications', async ({page}) => {
+  await login(page, 'leader');
+  await expect.poll(() => page.evaluate(() => allTasks.length)).toBeGreaterThanOrEqual(25);
+  const [first, second] = await page.evaluate(() => {
+    const people = [teamMembers.find(member => member.role === 'MEMBER'), {id: 'other', name: 'Other', email: 'other@example.com', role: 'MEMBER'}];
+    teamMembers.push(people[1]);
+    showCreateTaskModal();
+    toggleAssignment();
+    toggleMemberSelection(people[0].id, true);
+    return people.map(member => member.id);
+  });
+  const assignee = page.locator('#createTaskModal .assignee-select').first();
+  await assignee.selectOption(first);
+  await page.evaluate(id => toggleMemberSelection(id, true), second);
+  await expect(assignee).toHaveValue(first);
+  await page.evaluate(id => toggleMemberSelection(id, false), first);
+  await expect(assignee).toHaveValue('');
+  await page.locator('#createTaskModal .close').click();
+
+  await page.locator('[data-tab="tasks"]').click();
+  await page.locator('#taskSortSelect').selectOption('oldest');
+  await page.locator('#taskSearchInput').fill('Browser Task 2');
+  await page.locator('#taskSearchInput').press('End');
+  const shown = () => page.locator('#allTasksManagement .task-card:visible .task-title').allTextContents();
+  const before = await shown();
+  expect(before.length).toBeGreaterThan(1);
+  await page.evaluate(() => loadTeamData());
+  expect(await shown()).toEqual(before);
+
+  await page.evaluate(() => showToastNotification('Kept', 'after reload', 'request'));
+  await page.reload();
+  await expect(page.locator('#notifList')).toContainText('after reload');
+});
+
+test('member refresh downloads each list once and follows a rotated join code', async ({page}) => {
+  await login(page, 'member');
+  await expect.poll(() => page.evaluate(() => isInitialLoad)).toBe(false);
+  const paths = [];
+  page.on('request', request => {const url = new URL(request.url()); if (url.pathname.startsWith('/api/')) paths.push(url.pathname + url.search);});
+  await page.evaluate(() => forceRefreshAllTabs());
+  expect(paths.length).toBeGreaterThan(2);
+  expect(new Set(paths).size).toBe(paths.length);
+
+  await page.route('**/api/auth/me/', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json: {...await response.json(), team_code: 'NEWCODE8'}});
+  });
+  await page.evaluate(() => refreshCurrentUser('member'));
+  await expect(page.locator('#teamCodeDisplay')).toHaveText('NEWCODE8');
+  expect(await page.evaluate(() => currentUser.team_code)).toBe('NEWCODE8');
+});
+
+test('both sign-up pages send their own fields', async ({page}) => {
+  for (const [url, role, extra, value, endpoint, key] of [
+    ['/register-leader.html', 'leader', '#teamName', 'New Team', 'send-verification', 'teamName'],
+    ['/member-register.html', 'member', '#memberTeamCode', 'browse', 'send-member-verification', 'teamCode']
+  ]) {
+    await page.route(`**/api/auth/${endpoint}/`, route => route.fulfill({status: 202, contentType: 'application/json', body: JSON.stringify({verificationSkipped: true})}));
+    await page.goto(url);
+    const button = page.locator('.form-card form button');
+    await expect(button).toBeDisabled();
+    await page.locator(`#${role}Name`).fill('New Person');
+    await page.locator(`#${role}Email`).fill('new-person@example.com');
+    await page.locator(`#${role}Password`).fill('OceanWaves!2031');
+    await page.locator('#confirmPassword').fill('OceanWaves!2031');
+    await page.locator(extra).fill(value);
+    const [request] = await Promise.all([page.waitForRequest(`**/api/auth/${endpoint}/`), button.click()]);
+    expect(request.postDataJSON()).toEqual({
+      name: 'New Person', email: 'new-person@example.com', password: 'OceanWaves!2031', [key]: role === 'member' ? 'BROWSE' : value
+    });
+    await expect(page.locator('#successMessage')).toBeVisible();
+  }
 });

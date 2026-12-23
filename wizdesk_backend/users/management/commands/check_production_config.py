@@ -78,4 +78,6 @@ class Command(BaseCommand):
         expected = sorted({item.id for item in warnings if item.id in accepted_hsts})
         if expected:
             self.stdout.write("Conservative HSTS policy: " + ", ".join(expected))
+        if settings.REST_FRAMEWORK["NUM_PROXIES"] is None:
+            self.stderr.write("NUM_PROXIES is not set: callers can dodge rate limits")
         self.stdout.write(self.style.SUCCESS("Production configuration passed"))

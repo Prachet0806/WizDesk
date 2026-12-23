@@ -1,5 +1,3 @@
-import uuid
-
 from rest_framework import serializers
 
 from .models import Subtask, Task
@@ -38,41 +36,6 @@ class SubtaskSerializer(serializers.ModelSerializer):
     def get_assigned_to_name(self, obj):
         return obj.assigned_to.name if obj.assigned_to else None
 
-    def validate_priority(self, value):
-        valid_priorities = [choice[0] for choice in Subtask.Priority.choices]
-        if value not in valid_priorities:
-            raise serializers.ValidationError(
-                f"Priority must be one of: {valid_priorities}"
-            )
-        return value
-
-    def validate_status(self, value):
-        valid_statuses = [choice[0] for choice in Subtask.Status.choices]
-        if value not in valid_statuses:
-            raise serializers.ValidationError(
-                f"Status must be one of: {valid_statuses}"
-            )
-        return value
-
-    def validate_progress(self, value):
-        valid_progress = [choice[0] for choice in Subtask.Progress.choices]
-        if value not in valid_progress:
-            raise serializers.ValidationError(
-                f"Progress must be one of: {valid_progress}"
-            )
-        return value
-
-    def validate_assigned_to(self, value):
-        if value is not None:
-            if not isinstance(value, uuid.UUID):
-                try:
-                    uuid.UUID(str(value))
-                except (ValueError, AttributeError, TypeError):
-                    raise serializers.ValidationError(
-                        "Assigned_to must be a valid UUID."
-                    )
-        return value
-
 
 class TaskSerializer(serializers.ModelSerializer):
     subtasks = SubtaskSerializer(many=True, read_only=True)
@@ -97,22 +60,6 @@ class TaskSerializer(serializers.ModelSerializer):
 
     def get_created_by_name(self, obj):
         return obj.created_by.name if obj.created_by else None
-
-    def validate_priority(self, value):
-        valid_priorities = [choice[0] for choice in Task.Priority.choices]
-        if value not in valid_priorities:
-            raise serializers.ValidationError(
-                f"Priority must be one of: {valid_priorities}"
-            )
-        return value
-
-    def validate_status(self, value):
-        valid_statuses = [choice[0] for choice in Task.Status.choices]
-        if value not in valid_statuses:
-            raise serializers.ValidationError(
-                f"Status must be one of: {valid_statuses}"
-            )
-        return value
 
 
 class StrictText(serializers.CharField):
@@ -213,7 +160,3 @@ class TaskInputSerializer(serializers.Serializer):
                 "Subtask IDs must be unique and cannot be updated and deleted together."
             )
         return attrs
-
-
-TaskCreateSerializer = TaskInputSerializer
-SubtaskUpdateSerializer = SubtaskInputSerializer

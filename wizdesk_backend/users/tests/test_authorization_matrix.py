@@ -90,7 +90,6 @@ class AuthorizationMatrixTests(TestCase):
         outsider = self.client_for(self.outsider)
         for url in (
             f"/api/tasks/team/{self.alpha.code}/",
-            f"/api/tasks/team/{self.alpha.code}/status/active/",
             f"/api/tasks/user/{self.member.pk}/subtasks/",
             f"/api/auth/team/{self.alpha.code}/all-members/",
             f"/api/auth/team/{self.alpha.code}/pending-requests/",
@@ -162,6 +161,44 @@ class AuthorizationMatrixTests(TestCase):
             200,
         )
         self.assertEqual(self.client_for(joined).get("/api/auth/me/").status_code, 200)
+
+    def test_removed_member_can_apply_again_only_with_their_password(self):
+        owner = self.client_for(self.owner)
+        removed = owner.delete(
+            f"/api/auth/team/{self.alpha.code}/member/{self.member.pk}/"
+        )
+        self.assertEqual(removed.status_code, 200)
+        self.member.refresh_from_db()
+        self.member.set_password("BlueRiver!2031")
+        self.member.save()
+
+        def apply(password, email=self.member.email):
+            return self.client_for(None).post(
+                "/api/auth/send-member-verification/",
+                {
+                    "name": "Any Name",
+                    "email": email,
+                    "password": password,
+                    "teamCode": self.beta.code,
+                },
+                format="json",
+            )
+
+        wrong = apply("GreenRiver!2031")
+        self.member.refresh_from_db()
+        self.assertIsNone(self.member.team_id)
+        right = apply("BlueRiver!2031")
+        self.assertEqual((wrong.status_code, wrong.data), (202, right.data))
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.team, self.beta)
+        self.assertEqual(self.member.status, User.Status.PENDING)
+
+        # Someone who still has a team cannot be moved this way.
+        self.pending.set_password("BlueRiver!2031")
+        self.pending.save()
+        apply("BlueRiver!2031", self.pending.email)
+        self.pending.refresh_from_db()
+        self.assertEqual(self.pending.team, self.alpha)
 
     def test_admin_label_does_not_grant_team_mutation_or_django_staff(self):
         admin_label = self.user("admin-label", self.alpha, User.Role.ADMIN)

@@ -129,10 +129,11 @@ def save_task(actor, values, task_id=None):
         setattr(task, key, value)
     task.save()
     task.subtasks.filter(pk__in=deleted).delete()
+    current = task.subtasks.in_bulk([s["id"] for s in children if s.get("id")])
     for data in children:
         data = dict(data)
         uid = data.pop("id", None)
-        child = task.subtasks.get(pk=uid) if uid else Subtask(task=task)
+        child = current[uid] if uid else Subtask(task=task)
         for key, value in data.items():
             if key == "priority" and value is None:
                 continue

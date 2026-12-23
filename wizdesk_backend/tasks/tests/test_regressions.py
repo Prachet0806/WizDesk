@@ -8,6 +8,7 @@ from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
+from rest_framework.settings import api_settings
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 from users.models import AuditEvent, Team, TeamTransferRequest, User
@@ -352,6 +353,24 @@ class RegressionTests(TestCase):
             401,
         )
 
+    def test_browsers_send_the_refresh_cookie_to_refresh_and_logout(self):
+        # Django's test client ignores cookie paths, so check the path itself.
+        login = APIClient().post(
+            "/api/auth/login/",
+            {"email": self.member.email, "password": "BlueRiver!2031"},
+            format="json",
+        )
+        refreshed = self.refresh_client(login.cookies["wizdesk_refresh"].value).post(
+            "/api/token/refresh/", {}, format="json"
+        )
+        for response in (login, refreshed):
+            cookie = response.cookies["wizdesk_refresh"]
+            self.assertTrue(cookie["httponly"])
+            for url in ("/api/token/refresh/", "/api/auth/logout/"):
+                self.assertTrue(url.startswith(cookie["path"]), url)
+        logout = self.client.post("/api/auth/logout/", {}, format="json")
+        self.assertEqual(logout.cookies["wizdesk_refresh"]["path"], cookie["path"])
+
     @override_settings(EMAIL_VERIFICATION_REQUIRED=True)
     def test_unverified_login_access_and_refresh_blocked(self):
         self.member.email_verified = False
@@ -455,6 +474,28 @@ class RegressionTests(TestCase):
         with patch("users.views.connection.cursor", side_effect=OSError("offline")):
             self.assertEqual(anonymous.get("/ready/").status_code, 503)
 
+    def test_login_limit_ignores_invented_addresses(self):
+        def login(forwarded):
+            return APIClient().post(
+                "/api/auth/login/",
+                {"email": "nobody@example.com", "password": "wrong"},
+                format="json",
+                HTTP_X_FORWARDED_FOR=forwarded,
+            ).status_code
+
+        with patch.object(api_settings, "NUM_PROXIES", 1):
+            codes = [login(f"10.0.0.{i}, 203.0.113.7") for i in range(11)]
+            self.assertEqual(codes, [401] * 10 + [429])
+            self.assertEqual(login("10.0.0.1, 203.0.113.8"), 401)
+
+    def test_page_loads_and_session_renewal_do_not_use_up_a_shared_address(self):
+        for _ in range(101):
+            self.assertEqual(APIClient().get("/api/auth/csrf/").status_code, 200)
+        renewed = self.refresh_client(RefreshToken.for_user(self.member)).post(
+            "/api/token/refresh/", {}, format="json"
+        )
+        self.assertEqual(renewed.status_code, 200)
+
     def test_unknown_urls_return_real_404_and_array_body_returns_400(self):
         self.assertEqual(APIClient().get("/missing-page.html").status_code, 404)
         self.assertEqual(APIClient().get("/api/missing/").status_code, 404)
@@ -480,6 +521,23 @@ class RegressionTests(TestCase):
         self.assertIsNotNone(response.data["next"])
         self.assertLessEqual(len(captured), 6)
         self.assertEqual(response.data["results"][0]["task_id"], str(task.pk))
+
+    def test_task_detail_queries_do_not_grow_with_subtasks(self):
+        task = Task.objects.create(title="Big", team=self.team, created_by=self.leader)
+        url = f"/api/tasks/{task.pk}/"
+        counts = []
+        for _ in range(2):
+            Subtask.objects.bulk_create(
+                [
+                    Subtask(task=task, title=f"S{i}", assigned_to=self.member)
+                    for i in range(10)
+                ]
+            )
+            with CaptureQueriesContext(connection) as captured:
+                response = self.client.get(url)
+            counts.append(len(captured))
+        self.assertEqual(len(response.data["subtasks"]), 20)
+        self.assertEqual(counts[0], counts[1])
 
     def test_current_team_performance_excludes_old_team_history(self):
         old = Team.objects.create(code="OLD001", name="Old")

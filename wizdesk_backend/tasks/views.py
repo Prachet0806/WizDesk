@@ -23,6 +23,11 @@ from .services import (
     save_task,
 )
 
+# Everything TaskSerializer reads, loaded in a fixed number of queries.
+TASKS = Task.objects.select_related("created_by").prefetch_related(
+    "subtasks__assigned_to"
+)
+
 
 class TaskCreateView(APIView):
     permission_classes = [IsTeamLeader]
@@ -44,23 +49,10 @@ class TeamTasksView(generics.ListAPIView):
     def get_queryset(self):
         if self.request.user.team.code != self.kwargs["team_code"]:
             raise PermissionDenied("Unauthorized")
-        qs = (
-            Task.objects.filter(team=self.request.user.team)
-            .select_related("created_by", "team")
-            .prefetch_related("subtasks__assigned_to")
-            .order_by("-created_at", "-pk")
-        )
+        qs = TASKS.filter(team=self.request.user.team).order_by("-created_at", "-pk")
         if self.request.query_params.get("search"):
             qs = qs.filter(title__icontains=self.request.query_params["search"][:255])
         return qs
-
-
-class TeamTasksStatusView(TeamTasksView):
-    def get_queryset(self):
-        value = self.kwargs["status_val"].lower()
-        if value not in Task.Status.values:
-            raise ValidationError({"status": "Invalid task status."})
-        return super().get_queryset().filter(status=value)
 
 
 class TaskDetailView(APIView):
@@ -68,21 +60,17 @@ class TaskDetailView(APIView):
     throttle_scope = "mutation"
 
     def get(self, request, task_id):
-        task = get_object_or_404(Task, pk=task_id, team=request.user.team)
+        task = get_object_or_404(TASKS, pk=task_id, team=request.user.team)
         return Response(TaskSerializer(task).data)
 
     def put(self, request, task_id):
-        task = get_object_or_404(Task, pk=task_id, team=request.user.team)
+        get_object_or_404(Task, pk=task_id, team=request.user.team)
         serializer = TaskInputSerializer(
-            data=request.data,
-            context={
-                "team": request.user.team,
-                "updating": True,
-                "priority_default": task.priority,
-            },
+            data=request.data, context={"team": request.user.team, "updating": True}
         )
         serializer.is_valid(raise_exception=True)
-        task = save_task(request.user, serializer.validated_data, task_id)
+        save_task(request.user, serializer.validated_data, task_id)
+        task = get_object_or_404(TASKS, pk=task_id)
         return Response(
             {"message": "Task updated successfully", "task": TaskSerializer(task).data}
         )
@@ -218,10 +206,9 @@ class SubtaskDetailView(APIView):
         actor = lock_actor(request.user)
         if actor.role != User.Role.LEADER or actor.team.leader_id != actor.pk:
             raise PermissionDenied("Only the team leader can update subtasks.")
-        snapshot = get_object_or_404(Subtask, pk=subtask_id, task__team=actor.team)
+        get_object_or_404(Subtask, pk=subtask_id, task__team=actor.team)
         serializer = SubtaskInputSerializer(
-            data=request.data,
-            context={"team": actor.team, "priority_default": snapshot.priority},
+            data=request.data, context={"team": actor.team}
         )
         serializer.is_valid(raise_exception=True)
         data = dict(serializer.validated_data)

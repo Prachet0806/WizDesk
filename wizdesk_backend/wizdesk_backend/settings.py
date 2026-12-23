@@ -156,7 +156,11 @@ APP_VERSION = os.getenv("APP_VERSION", "1.0.0")
 AUTH_USER_MODEL = "users.User"
 
 # Django Rest Framework config
+# Rate limits identify callers by address. This is how many trusted proxies add to
+# X-Forwarded-For; without it, callers can invent an address and dodge the limits.
+NUM_PROXIES = os.getenv("NUM_PROXIES", "").strip()
 REST_FRAMEWORK = {
+    "NUM_PROXIES": int(NUM_PROXIES) if NUM_PROXIES else None,
     "DEFAULT_AUTHENTICATION_CLASSES": (
         "users.authentication.EligibleJWTAuthentication",
     ),

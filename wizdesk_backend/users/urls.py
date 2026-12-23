@@ -2,9 +2,7 @@ from django.urls import path
 
 from .views import (
     ApproveMemberView,
-    ApproveRejectedMemberView,
     AuthConfigView,
-    CheckMemberStatusView,
     DeleteRejectedMemberView,
     LoginView,
     LogoutView,
@@ -21,7 +19,6 @@ from .views import (
     SendLeaderVerificationView,
     SendMemberVerificationView,
     TeamAllMembersView,
-    TeamApprovedMembersView,
     TeamPendingRequestsView,
     TeamRejectedMembersView,
     VerifyLeaderEmailView,
@@ -56,11 +53,6 @@ urlpatterns = [
         name="verify-member-email",
     ),
     path("login/", LoginView.as_view(), name="login"),
-    path(
-        "check-member-status/",
-        CheckMemberStatusView.as_view(),
-        name="check-member-status",
-    ),
     path("me/", MeView.as_view(), name="me"),
     # Team Lists
     path(
@@ -72,11 +64,6 @@ urlpatterns = [
         "team/<str:team_code>/all-members/",
         TeamAllMembersView.as_view(),
         name="team-all-members",
-    ),
-    path(
-        "team/<str:team_code>/members/",
-        TeamApprovedMembersView.as_view(),
-        name="team-members",
     ),
     path(
         "team/<str:team_code>/pending-requests/",
@@ -91,11 +78,6 @@ urlpatterns = [
     # Member Actions
     path("approve-member/", ApproveMemberView.as_view(), name="approve-member"),
     path("reject-member/", RejectMemberView.as_view(), name="reject-member"),
-    path(
-        "approve-rejected-member/",
-        ApproveRejectedMemberView.as_view(),
-        name="approve-rejected-member",
-    ),
     path(
         "delete-rejected-member/<uuid:user_id>/",
         DeleteRejectedMemberView.as_view(),
