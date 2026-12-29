@@ -229,6 +229,8 @@ test('member takes a subtask, starts and finishes work, and can undo', async ({p
   await leader.close();
   await login(page, 'member');
   await page.getByRole('link', {name: /^Available/}).click();
+  // My work offers free subtasks too, so wait until its buttons are gone.
+  await expect(page.getByRole('heading', {name: 'Available', level: 1})).toBeVisible();
   await page.getByRole('button', {name: 'Take Free step'}).click();
   await expect(page.locator('#toast')).toContainText('Free step is now yours');
   await expect(page.locator('#free-list')).not.toContainText('Free step');
