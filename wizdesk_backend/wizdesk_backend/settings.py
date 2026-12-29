@@ -158,6 +158,7 @@ REST_FRAMEWORK = {
         "user": "1000/hour",
         "auth": "30/minute",
         "registration": "20/minute",
+        "demo": "30/hour",
         "mutation": "60/minute",
     },
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
@@ -191,6 +192,9 @@ SIMPLE_JWT = {
 EMAIL_VERIFICATION_REQUIRED = (
     os.getenv("EMAIL_VERIFICATION_REQUIRED", "False") == "True"
 )
+
+# "Try as leader" and "Try as member" on the login page: see users/demo.py.
+DEMO_ENABLED = os.getenv("DEMO_ENABLED", "True") == "True"
 
 # Email delivery through Resend's HTTPS API in production. Required only when
 # EMAIL_VERIFICATION_REQUIRED=True. In development, Django falls back to console

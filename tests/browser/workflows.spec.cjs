@@ -117,7 +117,7 @@ test('new task: checks, create, quick add, assign, tick and delete', async ({pag
   await expect(page.locator('#task-list')).not.toContainText('Made by hand');
 });
 
-test('a refresh keeps typed text, and an edit made elsewhere is not overwritten', async ({page}) => {
+test('a refresh keeps typed text, and a clash asks which version stays', async ({page}) => {
   await login(page, 'leader');
   const {id, updated_at} = await api(page, '/tasks/', 'POST', {title: 'Edited twice', subtasks: [{title: 'Keep me'}]});
   await page.evaluate(() => load());
@@ -127,12 +127,112 @@ test('a refresh keeps typed text, and an edit made elsewhere is not overwritten'
   await page.evaluate(() => refresh());
   await expect(page.getByLabel('Task name', {exact: true})).toHaveValue('My version');
   await page.getByRole('button', {name: 'Save changes'}).click();
-  await expect(page.locator('#form-error')).toContainText('Someone changed this task');
+  const dialog = page.getByRole('dialog', {name: 'You changed this task while you were editing'});
+  await expect(dialog.getByRole('group', {name: 'You both renamed this task. Which name stays?'})).toBeVisible();
+  await fits(page);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#form-error')).toHaveText('Not saved yet. What you typed is still here.');
   await expect(page.getByLabel('Task name', {exact: true})).toHaveValue('My version');
   expect((await api(page, `/tasks/${id}/`)).title).toBe('Their version');
+  await page.getByRole('button', {name: 'Save changes'}).click();
+  await dialog.getByRole('radio', {name: 'Their version'}).check();
+  await dialog.getByRole('button', {name: 'Save both people’s work'}).click();
+  await expect(page.locator('#panel-title')).toHaveText('Their version');
 });
 
-test('after a refused save, editing again starts from the newest version', async ({page}) => {
+test('a leader and a member change one task at once and nothing is lost', async ({page, browser}) => {
+  await login(page, 'leader');
+  const task = await api(page, '/tasks/', 'POST', {title: 'Shared launch', subtasks: ['Copy', 'Photos', 'Test'].map((title) => ({title}))});
+  const [copy, photos, check] = task.subtasks.map((x) => x.id);
+  await page.evaluate(() => load());
+  const member = await browser.newPage();
+  await login(member, 'member');
+  const save = page.getByRole('button', {name: 'Save changes'}), rows = page.locator('#form-subtasks .fields');
+
+  // Different parts: combined without a question.
+  await page.goto(`/leader-dashboard.html#tasks/${task.id}/edit`);
+  await page.getByLabel('Task name', {exact: true}).fill('Spring launch');
+  await api(member, `/tasks/subtask/${copy}/take/`, 'POST');
+  await save.click();
+  await expect(page.locator('#toast')).toContainText('Saved, combined with changes by Member');
+  let saved = await api(page, `/tasks/${task.id}/`);
+  expect([saved.title, saved.subtasks[0].assigned_to_name]).toEqual(['Spring launch', 'Member']);
+
+  // The leader removes work the member has just finished, and renames another subtask.
+  await page.getByRole('link', {name: 'Edit', exact: true}).click();
+  await rows.nth(1).locator('[name=title]').fill('Pictures');
+  await rows.nth(0).getByRole('button', {name: 'Remove subtask'}).click();
+  await api(member, `/tasks/subtask/${copy}/progress/`, 'POST', {progress: 'completed'});
+  await api(member, `/tasks/subtask/${check}/take/`, 'POST');
+  await save.click();
+  const dialog = page.getByRole('dialog', {name: 'Member changed this task while you were editing'});
+  await expect(dialog).toContainText('Member finished “Copy”');
+  await expect(dialog).toContainText('Member took “Test”');
+  await expect(dialog).toContainText('You renamed “Photos” to “Pictures”');
+  await expect(dialog.getByRole('radio', {name: 'Keep it'})).toBeChecked();
+  await dialog.getByRole('button', {name: 'Save both people’s work'}).click();
+  await expect(page.locator('#task-view')).toContainText('Pictures');
+  saved = await api(page, `/tasks/${task.id}/`);
+  expect(saved.subtasks.map((x) => [x.id, x.title, x.progress])).toEqual([[copy, 'Copy', 'completed'], [photos, 'Pictures', 'not_started'], [check, 'Test', 'in_progress']]);
+
+  // Both see the same story, newest first, each with "You" for themselves.
+  await page.locator('#history summary').click();
+  const story = page.locator('#history-list li');
+  await expect(story.first()).toContainText('renamed “Photos” to “Pictures”');
+  await expect(story.first()).toContainText('You');
+  await expect(story.last()).toContainText('created this task');
+  await member.goto(`/member-dashboard.html#team/${task.id}`);
+  await member.evaluate(() => load());
+  await member.locator('#history summary').click();
+  await expect(member.locator('#history-list li').nth(1)).toContainText('took “Test”');
+  await expect(member.locator('#history-list li').nth(1)).toContainText('You');
+  await member.close();
+});
+
+test('adding a subtask to a task someone just changed simply works', async ({page}) => {
+  await login(page, 'leader');
+  const {id, updated_at} = await api(page, '/tasks/', 'POST', {title: 'Quick add', subtasks: [{title: 'One'}]});
+  await page.evaluate(() => load());
+  await page.goto(`/leader-dashboard.html#tasks/${id}`);
+  await api(page, `/tasks/${id}/`, 'PUT', {title: 'Quicker add', expected_updated_at: updated_at});
+  await page.getByLabel('New subtask').fill('Two');
+  await page.getByRole('button', {name: 'Add', exact: true}).click();
+  await expect(page.locator('#panel-title')).toHaveText('Quicker add');
+  await expect(page.locator('#subtasks')).toContainText('Two');
+});
+
+test('the demo opens without an account, in both roles and side by side', async ({page, browser}) => {
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Try as leader'}).click();
+  await expect(page).toHaveURL(/leader-dashboard/);
+  await ready(page);
+  await expect(page.locator('#team-name')).toHaveText('Northside Studio');
+  await expect(page.locator('#waiting')).toContainText('Priya Raman');
+  await page.setViewportSize({width: 390, height: 844});
+  await fits(page);
+  const team = await page.evaluate(() => user.team.id);
+
+  const other = await (await browser.newContext()).newPage();
+  await other.goto(`/index.html#demo=${team}`);
+  await expect(other.getByRole('heading', {name: 'Open the shared demo'})).toBeVisible();
+  await other.getByRole('button', {name: 'Try as member'}).click();
+  await expect(other).toHaveURL(/member-dashboard/);
+  await ready(other);
+  expect(await other.evaluate(() => [user.name, user.team.id])).toEqual(['Jonas Weber', team]);
+  await other.context().close();
+
+  await page.getByRole('button', {name: 'See it as a member'}).click();
+  await expect(page).toHaveURL(/member-dashboard/);
+  await ready(page);
+  await expect(page.getByRole('button', {name: 'See it as the leader'})).toBeVisible();
+  expect(await page.evaluate(() => user.team.id)).toBe(team);
+
+  await page.goto('/index.html#demo=00000000-0000-4000-8000-000000000000');
+  await page.getByRole('button', {name: 'Try as leader'}).click();
+  await expect(page.locator('#demo-error')).toContainText('This demo has ended');
+});
+
+test('after going back from a clash, editing again starts from the newest version', async ({page}) => {
   await login(page, 'leader');
   const {id, updated_at} = await api(page, '/tasks/', 'POST', {title: 'Refused once', subtasks: [{title: 'Keep me'}]});
   await page.evaluate(() => load());
@@ -141,7 +241,8 @@ test('after a refused save, editing again starts from the newest version', async
   await name.fill('My version');
   await api(page, `/tasks/${id}/`, 'PUT', {title: 'Newest version', expected_updated_at: updated_at});
   await save.click();
-  await expect(page.locator('#form-error')).toContainText('Someone changed this task');
+  await page.getByRole('button', {name: 'Back to editing'}).click();
+  await page.evaluate(() => load());
   await page.getByRole('button', {name: 'Cancel'}).click();
   await expect(page.locator('#panel-title')).toHaveText('Newest version');
   await page.getByRole('link', {name: 'Edit', exact: true}).click();

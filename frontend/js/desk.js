@@ -94,6 +94,46 @@ function taskTable(tasks, base, extra = () => null) {
   </table>`;
 }
 
+/* ---- Task history ---- */
+function sentence({what, subtask, from, to}, action) {
+  const it = subtask === undefined ? 'this task' : `“${subtask}”`;
+  switch (what) {
+    case 'added': return `added ${it}`;
+    case 'removed': return `removed ${it}`;
+    case 'title': return `renamed ${it} to “${to}”`;
+    case 'description': return `changed the details of ${it}`;
+    case 'priority': return `set ${it} to ${to} priority`;
+    case 'deadline': return to ? `set the due date of ${it} to ${day(to)} ${clock(to)}` : `removed the due date of ${it}`;
+    case 'assigned_to': return action === 'subtask.claimed' ? `took ${it}` : to ? `gave ${it} to ${to}` : `took ${from || 'the person'} off ${it}`;
+    case 'progress': return {completed: 'finished ', in_progress: from === 'completed' ? 'reopened ' : 'started ', testing: 'started testing '}[to]?.concat(it) || `set ${it} back to not started`;
+    case 'status': return `${{archived: 'archived', completed: 'completed'}[to] || 'reopened'} ${it}`;
+    default: return `changed ${it}`;
+  }
+}
+const eventLines = (event) => event.changes?.map((change) => sentence(change, event.action)) || [event.action === 'task.created' ? 'created this task' : 'changed this task'];
+const eventPerson = (event) => event.actor === user.id ? 'You' : event.actor_name || 'Someone';
+let historyOf = '';
+async function showHistory(task) {
+  const key = `${task.id} ${task.updated_at}`, list = $('history-list');
+  if (!$('history').open || historyOf === key) return;
+  if (!historyOf.startsWith(task.id)) fill(list, html`<p class="small">Loading…</p>`);
+  historyOf = key;
+  try {
+    const events = await call(`/tasks/${task.id}/history/`);
+    if (historyOf !== key) return;
+    fill(list, html`<ul>${events.map((event) => html`<li><div class="between"><span class="strong wrap">${eventPerson(event)}</span><span class="small">${day(event.created_at)} ${clock(event.created_at)}</span></div>
+      ${eventLines(event).map((line) => html`<div class="wrap">${line}</div>`)}</li>`)}</ul>${events.length === 50 && html`<p class="small">Only the newest 50 changes are shown.</p>`}`);
+  } catch (error) {
+    if (historyOf !== key) return;
+    historyOf = '';
+    fill(list, html`<p class="error">${explain(error)}</p>`);
+  }
+}
+document.addEventListener('toggle', (event) => {
+  const task = event.target.id === 'history' && allTasks.find((x) => x.id === openId);
+  if (task) showHistory(task);
+}, true); // This event does not bubble.
+
 /* ---- Messages and questions ---- */
 let toastTimer, undoStep;
 function say(text, undo) {
@@ -186,6 +226,14 @@ const actions = {
   pick(id) {const [group, value] = id.split('/'); picked[group] = value; draw();},
   redraw: () => draw(),
   retry: () => begin(),
+  async switchRole() {
+    WizDeskAPI.enter((await call('/auth/demo/', 'POST', {role: role === 'leader' ? 'MEMBER' : 'LEADER', team: user.team.id})).user);
+  },
+  async copyDemo() {
+    const link = `${location.origin}/index.html#demo=${user.team.id}`;
+    try {await navigator.clipboard.writeText(link); say('Link copied. Open it in a private window.');}
+    catch {say(`Copying did not work. The link is ${link}`);}
+  },
 };
 const nameTheme = () => {$('theme').textContent = WizDeskTheme.isDark() ? 'Use light mode' : 'Use dark mode';};
 const busy = new Set();
@@ -225,6 +273,8 @@ async function refresh() {
   $('team-name').textContent = user.team_name;
   $('my-name').textContent = user.name;
   $('my-initials').textContent = initials(user.name);
+  $('demo').hidden = !user.team.demo;
+  $('switch-role').textContent = role === 'leader' ? 'See it as a member' : 'See it as the leader';
   await load();
   if (team && team !== user.team.id) say(`You are now in ${user.team_name}`);
 }

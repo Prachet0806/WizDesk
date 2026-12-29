@@ -9,7 +9,7 @@
   let requestFailures = 0;
   let requestCount = 0;
   const timers = new Set();
-  const publicPaths = ['/auth/login/', '/auth/send-', '/auth/verify-', '/auth/resend-', '/auth/password-reset/', '/auth/config/', '/auth/logout/', '/token/refresh/'];
+  const publicPaths = ['/auth/login/', '/auth/demo/', '/auth/send-', '/auth/verify-', '/auth/resend-', '/auth/password-reset/', '/auth/config/', '/auth/logout/', '/token/refresh/'];
   const apiURL = value => {
     const url = new URL(value instanceof Request ? value.url : value, location.origin);
     return url.origin === location.origin && url.pathname.startsWith('/api/') ? url : null;
@@ -139,6 +139,11 @@
     clearSession();
     location.assign('/index.html');
   }
+  // The server has just signed this person in.
+  function enter(user) {
+    localStorage.setItem('user', JSON.stringify(user));
+    location.assign(user.role === 'LEADER' ? '/leader-dashboard.html' : '/member-dashboard.html');
+  }
   async function initialize(role) {
     await request('/api/auth/csrf/');
     const response = await request('/api/auth/me/');
@@ -159,7 +164,7 @@
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
   };
   window.fetch = request;
-  window.WizDeskAPI = {request, poll, logout, initialize, errorMessage, toLocalInput,
+  window.WizDeskAPI = {request, poll, logout, enter, initialize, errorMessage, toLocalInput,
     toUTC: (value, originalValue) => {
       if (!value) return null;
       if (originalValue) {

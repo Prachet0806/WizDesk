@@ -5,11 +5,12 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 from users.api import ObjectAPIView as APIView
 from users.audit import record_audit
-from users.models import User
+from users.models import AuditEvent, User
 from users.permissions import IsApprovedTeamMember, IsTeamLeader
 
 from .models import Subtask, Task
 from .serializers import (
+    HistorySerializer,
     SubtaskInputSerializer,
     SubtaskSerializer,
     TaskInputSerializer,
@@ -21,6 +22,8 @@ from .services import (
     lock_assignees,
     refresh_parent,
     save_task,
+    subtask_changes,
+    subtask_state,
 )
 
 # Everything TaskSerializer reads, loaded in a fixed number of queries.
@@ -85,9 +88,29 @@ class TaskDetailView(APIView):
         task = get_object_or_404(
             Task.objects.select_for_update(), pk=task_id, team=actor.team
         )
-        record_audit(actor, actor.team, "task.deleted", task)
+        # "Deleted for everyone" includes the names its history repeats.
+        AuditEvent.objects.filter(task_id=task.pk).update(changes=None)
+        record_audit(actor, actor.team, "task.deleted", task, task)
         task.delete()
         return Response({"message": "Task deleted successfully"})
+
+
+class TaskHistoryView(generics.ListAPIView):
+    permission_classes = [IsApprovedTeamMember]
+    serializer_class = HistorySerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        task = get_object_or_404(
+            Task, pk=self.kwargs["task_id"], team=self.request.user.team
+        )
+        # shortcut: only the newest 50, add pages if teams ask for older changes.
+        return (
+            AuditEvent.objects.filter(task_id=task.pk)
+            .exclude(changes=[])
+            .select_related("actor")
+            .order_by("-created_at", "-pk")[:50]
+        )
 
 
 def locked_subtask(actor, subtask_id):
@@ -124,11 +147,13 @@ class TakeSubtaskView(APIView):
                     "subtask": SubtaskSerializer(child).data,
                 }
             )
+        before = subtask_state(child)
         child.assigned_to = actor
         if child.progress in (Subtask.Progress.NOT_STARTED, Subtask.Progress.ASSIGNED):
             child.progress = Subtask.Progress.IN_PROGRESS
         child.sync_state()
-        record_audit(actor, actor.team, "subtask.claimed", child)
+        changes = subtask_changes(before, child)
+        record_audit(actor, actor.team, "subtask.claimed", child, child.task, changes)
         return Response(
             {
                 "message": "Subtask taken successfully",
@@ -154,9 +179,13 @@ class UpdateSubtaskProgressView(APIView):
             raise ValidationError({"progress": "Invalid progress value."})
         if progress != Subtask.Progress.NOT_STARTED and not child.assigned_to_id:
             raise ValidationError("Assign the subtask before reporting progress.")
+        before = subtask_state(child)
         child.progress = progress
         child.sync_state()
-        record_audit(actor, actor.team, "subtask.progress_updated", child)
+        changes = subtask_changes(before, child)
+        record_audit(
+            actor, actor.team, "subtask.progress_updated", child, child.task, changes
+        )
         return Response(
             {
                 "message": "Progress updated successfully",
@@ -191,6 +220,7 @@ class SubtaskDetailView(APIView):
         data.pop("id", None)
         lock_assignees([data], actor.team)
         child = locked_subtask(actor, subtask_id)
+        before = subtask_state(child)
         for key, value in data.items():
             if key == "priority" and value is None:
                 continue
@@ -198,7 +228,8 @@ class SubtaskDetailView(APIView):
         if "assigned_to" in data and data["assigned_to"] is None:
             child.progress = Subtask.Progress.NOT_STARTED
         child.sync_state()
-        record_audit(actor, actor.team, "subtask.updated", child)
+        changes = subtask_changes(before, child)
+        record_audit(actor, actor.team, "subtask.updated", child, child.task, changes)
         return Response(
             {
                 "message": "Subtask updated successfully",
@@ -215,7 +246,8 @@ class SubtaskDetailView(APIView):
             raise PermissionDenied("Only the team leader can delete subtasks.")
         child = locked_subtask(actor, subtask_id)
         parent = child.task
-        record_audit(actor, actor.team, "subtask.deleted", child)
-        child.delete()
+        Subtask.objects.filter(pk=child.pk).delete()
         refresh_parent(parent)
+        changes = [{"what": "removed", "id": child.pk, "subtask": child.title}]
+        record_audit(actor, actor.team, "subtask.deleted", child, parent, changes)
         return Response({"message": "Subtask deleted successfully"})

@@ -66,7 +66,7 @@ The web service has an ephemeral filesystem. Do not store user uploads or SQLite
 5. Use two real inboxes and separate browser profiles to register a leader and member, verify both emails, approve membership, create and complete a task, and exercise password reset.
 6. Restart the Render service and confirm both accounts and task records remain available.
 
-For a demo, create accounts through the normal registration flow. The `seed_test_data` command intentionally refuses to run with `DEBUG=False`.
+Visitors can use the demo buttons on the login page; set `DEMO_ENABLED=False` to hide them. For lasting accounts, use the normal registration flow. The `seed_test_data` command intentionally refuses to run with `DEBUG=False`.
 
 ## Backups and rollback
 

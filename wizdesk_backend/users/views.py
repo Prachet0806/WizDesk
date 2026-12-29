@@ -27,6 +27,7 @@ from tasks.services import Conflict, release_unfinished
 from .api import ObjectAPIView as APIView
 from .audit import record_audit
 from .authentication import EligibleTokenRefreshSerializer
+from .demo import demo_user
 from .models import Team, TeamTransferRequest, User
 from .permissions import IsApprovedTeamMember, IsTeamLeader, eligible
 from .serializers import TeamTransferRequestSerializer, UserSerializer
@@ -216,7 +217,10 @@ class RegistrationView(PublicView):
             raise ValidationError({"team_name": "Team name is required."})
         team = None
         if self.role == User.Role.MEMBER:
-            team = Team.objects.filter(code=data.get("team_code", "").upper()).first()
+            # Demo teams disappear after a day, so nobody real may end up in one.
+            team = Team.objects.filter(
+                code=data.get("team_code", "").upper(), demo=False
+            ).first()
             if not team or not team.leader_id:
                 raise ValidationError({"team_code": "Invalid team code."})
         generic = {
@@ -378,7 +382,7 @@ class PasswordResetRequestView(PublicView):
     def post(self, request):
         email = serializers.EmailField().run_validation(request.data.get("email"))
         user = User.objects.filter(email__iexact=email, is_active=True).first()
-        if user and settings.FRONTEND_URL and (
+        if user and user.has_usable_password() and settings.FRONTEND_URL and (
             settings.DEBUG
             or settings.EMAIL_BACKEND != "django.core.mail.backends.console.EmailBackend"
         ):
@@ -456,13 +460,28 @@ class LoginView(PublicView):
             return Response(
                 {"error": "An approved team membership is required."}, status=403
             )
-        refresh = RefreshToken.for_user(user)
-        data = UserSerializer(user).data
-        data.update(team_code=user.team.code, team_name=user.team.name)
-        response = Response({"user": data})
-        set_auth_cookies(response, refresh.access_token, refresh)
-        get_token(request._request)
-        return response
+        return signed_in(request, user)
+
+
+def signed_in(request, user):
+    refresh = RefreshToken.for_user(user)
+    data = UserSerializer(user).data
+    data.update(team_code=user.team.code, team_name=user.team.name)
+    response = Response({"user": data})
+    set_auth_cookies(response, refresh.access_token, refresh)
+    get_token(request._request)
+    return response
+
+
+class DemoView(PublicView):
+    throttle_scope = "demo"
+
+    def post(self, request):
+        from .authentication import EligibleJWTAuthentication
+
+        EligibleJWTAuthentication().enforce_csrf(request)
+        user = demo_user(request.data.get("role"), request.data.get("team"))
+        return signed_in(request, user)
 
 
 # Browsers must send the refresh cookie to both token refresh and logout.
@@ -682,7 +701,7 @@ class RejectMemberView(APIView):
                 id=user_id, team=actor.team, role=User.Role.MEMBER
             )
             cancel_transfers(member, actor)
-            release_unfinished(member, actor.team)
+            release_unfinished(member, actor.team, actor)
             member.status = User.Status.REJECTED
             member.rejected_by = actor
             member.rejected_at = timezone.now()
@@ -715,7 +734,7 @@ class DeleteRejectedMemberView(APIView):
                 status=User.Status.REJECTED,
             )
             cancel_transfers(member, actor)
-            release_unfinished(member, actor.team)
+            release_unfinished(member, actor.team, actor)
             member.team = None
             member.save(update_fields=["team"])
             record_audit(actor, actor.team, "membership.deleted_rejected", member)
@@ -740,7 +759,7 @@ class RemoveTeamMemberView(APIView):
                 id=user_id, team=actor.team, role=User.Role.MEMBER
             )
             cancel_transfers(member, actor)
-            release_unfinished(member, actor.team)
+            release_unfinished(member, actor.team, actor)
             member.team = None
             member.status = User.Status.REJECTED
             member.save(update_fields=["team", "status"])
@@ -768,7 +787,10 @@ class RequestTransferView(APIView):
             raise PermissionDenied("Membership changed.")
         future_team_code = request.data.get("future_team_code")
         try:
-            future_team = Team.objects.get(code=future_team_code)
+            # Demo visitors cannot send requests to real teams, nor the other way round.
+            future_team = Team.objects.get(
+                code=future_team_code, demo=member.team.demo
+            )
         except Team.DoesNotExist:
             return Response(
                 {"error": "Invalid future team code"},
@@ -910,7 +932,7 @@ class ProcessTransferView(APIView):
             transfer.status = TeamTransferRequest.Status.PENDING_FUTURE
             transfer.current_lead_approved_at = timezone.now()
         else:
-            release_unfinished(member, transfer.current_team)
+            release_unfinished(member, transfer.current_team, actor)
             member.team = transfer.future_team
             member.save(update_fields=["team"])
             transfer.status = TeamTransferRequest.Status.APPROVED

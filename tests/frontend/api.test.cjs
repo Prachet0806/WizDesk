@@ -27,6 +27,23 @@ test('task lists follow subtask progress, including stale status fields', () => 
   assert.equal(run('html`<b title="${task}">${[task]}</b>${false}`.text', `<i>"'&`), '<b title="&#60;i&#62;&#34;&#39;&#38;">&#60;i&#62;&#34;&#39;&#38;</b>');
 });
 
+test('history says each kind of change in words', () => {
+  const noop = () => {};
+  const context = vm.createContext({window: {addEventListener: noop}, document: {addEventListener: noop}});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../../frontend/js/desk.js'), 'utf8'), context);
+  const say = (change, action) => {Object.assign(context, {change, action}); return vm.runInContext('sentence(change, action)', context);};
+  const subtask = 'Copy';
+  assert.equal(say({what: 'title', to: 'New'}), 'renamed this task to “New”');
+  assert.equal(say({what: 'assigned_to', subtask, to: 'Mia'}, 'subtask.claimed'), 'took “Copy”');
+  assert.equal(say({what: 'assigned_to', subtask, to: 'Mia'}), 'gave “Copy” to Mia');
+  assert.equal(say({what: 'assigned_to', subtask, from: 'Mia', to: null}), 'took Mia off “Copy”');
+  assert.equal(say({what: 'progress', subtask, from: 'in_progress', to: 'completed'}), 'finished “Copy”');
+  assert.equal(say({what: 'progress', subtask, from: 'completed', to: 'in_progress'}), 'reopened “Copy”');
+  assert.equal(say({what: 'progress', subtask, from: 'testing', to: 'assigned'}), 'set “Copy” back to not started');
+  assert.equal(say({what: 'deadline', subtask, to: null}), 'removed the due date of “Copy”');
+  assert.equal(say({what: 'status', from: 'active', to: 'archived'}), 'archived this task');
+});
+
 function client(fetch) {
   const data = new Map([['token', 'old-access'], ['refresh', 'old-refresh'], ['user', '{}'], ['wizdesk-theme', 'dark']]);
   const timers = new Map(); let id = 0;

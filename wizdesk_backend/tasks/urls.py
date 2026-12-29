@@ -5,6 +5,7 @@ from .views import (
     TakeSubtaskView,
     TaskCreateView,
     TaskDetailView,
+    TaskHistoryView,
     TeamTasksView,
     UpdateSubtaskProgressView,
 )
@@ -14,6 +15,9 @@ urlpatterns = [
     path("tasks/", TaskCreateView.as_view(), name="task-create"),
     path("tasks/team/<str:team_code>/", TeamTasksView.as_view(), name="team-tasks"),
     path("tasks/<uuid:task_id>/", TaskDetailView.as_view(), name="task-detail"),
+    path(
+        "tasks/<uuid:task_id>/history/", TaskHistoryView.as_view(), name="task-history"
+    ),
     # Subtasks
     path(
         "tasks/subtask/<uuid:subtask_id>/take/",

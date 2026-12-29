@@ -65,6 +65,51 @@ def set_subtask_state(subtask):
             subtask.status = Subtask.Status.TAKEN
 
 
+def task_state(task):
+    return {
+        "title": task.title,
+        "description": task.description or "",
+        "priority": task.priority,
+        "status": task.status,
+    }
+
+
+def subtask_state(subtask):
+    person = subtask.assigned_to
+    return {
+        "title": subtask.title,
+        "description": subtask.description or "",
+        "priority": subtask.priority,
+        "deadline": subtask.deadline,
+        "assigned_to": person and (person.pk, person.name),
+        "progress": subtask.progress,
+    }
+
+
+def differences(before, after, **about):
+    """What changed, in the form the task history shows it."""
+    changes = []
+    for what, old in before.items():
+        new = after[what]
+        # A new person restarts the progress; the history only names the person.
+        if old == new or (
+            what == "progress" and before["assigned_to"] != after["assigned_to"]
+        ):
+            continue
+        if what == "description":
+            old = new = None  # Too long to repeat.
+        elif what == "assigned_to":
+            old, new = old and old[1], new and new[1]
+        changes.append({**about, "what": what, "from": old, "to": new})
+    return changes
+
+
+def subtask_changes(before, subtask):
+    return differences(
+        before, subtask_state(subtask), id=subtask.pk, subtask=before["title"]
+    )
+
+
 def refresh_parent(task):
     children = task.subtasks.all()
     if task.status != Task.Status.ARCHIVED:
@@ -83,20 +128,26 @@ def refresh_parent(task):
 
 
 @transaction.atomic
-def release_unfinished(member, team):
+def release_unfinished(member, team, actor):
     task_ids = list(
         Subtask.objects.filter(assigned_to=member, task__team=team)
         .exclude(progress=Subtask.Progress.COMPLETED)
         .values_list("task_id", flat=True)
     )
     for task in Task.objects.select_for_update().filter(pk__in=task_ids).order_by("pk"):
-        for child in task.subtasks.filter(assigned_to=member).exclude(
-            progress=Subtask.Progress.COMPLETED
+        changes = []
+        for child in (
+            task.subtasks.select_related("assigned_to")
+            .filter(assigned_to=member)
+            .exclude(progress=Subtask.Progress.COMPLETED)
         ):
+            before = subtask_state(child)
             child.assigned_to = None
             set_subtask_state(child)
             child.save()
+            changes += subtask_changes(before, child)
         refresh_parent(task)
+        record_audit(actor, team, "task.released", task, task, changes)
 
 
 @transaction.atomic
@@ -117,21 +168,25 @@ def save_task(actor, values, task_id=None):
         )
         if task.updated_at != expected:
             raise Conflict()
-        known = set(task.subtasks.values_list("pk", flat=True))
+        current = {s.pk: s for s in task.subtasks.select_related("assigned_to")}
         referenced = set(deleted) | {s["id"] for s in children if s.get("id")}
-        if not referenced <= known:
+        if not referenced <= current.keys():
             raise ValidationError(
                 {"subtasks": "All subtask IDs must belong to this task."}
             )
     else:
         task = Task(team=actor.team, created_by=actor)
+        current = {}
+    before = task_state(task)
+    changes = [
+        {"what": "removed", "id": uid, "subtask": current[uid].title} for uid in deleted
+    ]
     for key, value in values.items():
         if key == "priority" and value is None:
             continue
         setattr(task, key, value)
     task.save()
     task.subtasks.filter(pk__in=deleted).delete()
-    current = task.subtasks.in_bulk([s["id"] for s in children if s.get("id")])
     now = timezone.now()
     for position, data in enumerate(children):
         data = dict(data)
@@ -140,6 +195,7 @@ def save_task(actor, values, task_id=None):
         child = current[uid] if uid else Subtask(
             task=task, created_at=now + timedelta(microseconds=position)
         )
+        old = subtask_state(child) if uid else None
         for key, value in data.items():
             if key == "priority" and value is None:
                 continue
@@ -148,6 +204,9 @@ def save_task(actor, values, task_id=None):
             child.progress = Subtask.Progress.NOT_STARTED
         set_subtask_state(child)
         child.save()
+        changes += subtask_changes(old, child) if uid else [
+            {"what": "added", "id": child.pk, "subtask": child.title}
+        ]
     if (
         values.get("status") == Task.Status.COMPLETED
         and task.subtasks.exclude(progress=Subtask.Progress.COMPLETED).exists()
@@ -156,5 +215,9 @@ def save_task(actor, values, task_id=None):
             {"status": "Complete all subtasks before completing the task."}
         )
     refresh_parent(task)
-    record_audit(actor, actor.team, "task.updated" if task_id else "task.created", task)
+    if task_id:
+        changes = differences(before, task_state(task)) + changes
+        record_audit(actor, actor.team, "task.updated", task, task, changes)
+    else:
+        record_audit(actor, actor.team, "task.created", task, task)
     return task

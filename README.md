@@ -4,6 +4,8 @@
 
 A team task manager built around **what happens when two people act at once**. Leaders and members share tasks, claims, and leadership transfers; key mutations use transactions, conflict detection, and audit records.
 
+![WizDesk leader overview: tasks due next, a join request waiting for approval, and open work per person](docs/screenshots/overview.png)
+
 ```mermaid
 flowchart LR
   U[Task or membership mutation] --> A[Authorize team membership]
@@ -16,11 +18,29 @@ flowchart LR
 **What's different**
 
 - **Aggregate task edits reject stale revisions.** Every task PUT/PATCH requires `expected_updated_at`; stale revisions return 409. Omitted subtasks remain; deletion uses explicit IDs.
+- **Two people's edits are combined.** After a 409 the editor fetches the newest version and puts the person's own changes on top. It asks only where both changed the same thing, or where one removed what the other changed.
+- **Every task tells its story.** Leaders and members can read who took, finished, moved or renamed what.
 - **Races are serialized.** PostgreSQL row locks cover membership changes, assignments, claims, completions, and refresh rotation, with a PostgreSQL race suite.
 - **Leadership transfer follows explicit transitions.** Removing or transferring a member releases unfinished work; completed work retains its original user and team for history.
 - **Audit is transactional.** Task, membership, transfer, and password-reset mutations write audit events in the same transaction.
 
+**Try it without an account:** *Try as leader* and *Try as member* on the login page open a private sample team that is deleted after a day. *Copy link* opens the same team in a private window, so both roles can edit one task side by side.
+
 **Verification:** CI defines Django tests against SQLite and PostgreSQL, JavaScript tests, Playwright workflows, and a Docker smoke job. The [deployment smoke workflow](.github/workflows/deployment-smoke.yml) checks a deployed service; the [authorization matrix](docs/authorization_matrix.md) documents team isolation.
+
+## Screenshots
+
+The names and tasks shown are sample data.
+
+| Task details | New task |
+|---|---|
+| ![Task list with one task open, showing its subtasks and the person on each](docs/screenshots/task.png) | ![New task form with a subtask, its person, priority and due date](docs/screenshots/new-task.png) |
+
+| People | Performance |
+|---|---|
+| ![Team join code, members and their open and completed subtasks](docs/screenshots/people.png) | ![Completion rate for the team and for each person](docs/screenshots/performance.png) |
+
+![Sign-in page with tabs to log in, join a team or create a team, and buttons to try a demo](docs/screenshots/sign-in.png)
 
 ## Local setup
 
@@ -48,11 +68,13 @@ Open http://127.0.0.1:8000. Register a leader and sign in to find the team code 
 - Task status derives from child progress when children exist. Tasks without children retain explicit completion. Archived tasks stay archived. Direct child mutations require unarchiving first; a leader can edit an archived aggregate while preserving the archive.
 - Removing or transferring a member releases unfinished work. Completed assignments retain the original user and task team for history. Removal detaches membership rather than deleting the account; that person can register again with the same email and password and a team code, then wait for approval. A rejected person can do the same with another team's code. Pending transfers are canceled when membership is rejected or removed.
 - PostgreSQL row locks serialize membership changes, assignments, claims, completions and refresh rotations. SQLite is suitable for local development; the concurrency suite specifically requires PostgreSQL.
-- Task, subtask, membership, transfer and password reset mutations write database audit events in the same transaction. Staff can inspect the read-only audit model in Django admin. Application logs are JSON lines on standard error for Northflank ingestion.
+- Task, subtask, membership, transfer and password reset mutations write database audit events in the same transaction. Task and subtask events also store what changed, which `GET /api/tasks/<id>/history/` shows to the team (newest 50). Changes made in Django admin are not part of it. Deleting a task clears the stored names and titles from its events. Staff can inspect the read-only audit model in Django admin. Application logs are JSON lines on standard error for Northflank ingestion.
 - The actor policy and its tested team isolation boundary are documented in [the authorization matrix](docs/authorization_matrix.md). Tasks belong directly to teams; WizDesk has no separate project permission layer.
 - List APIs use page-number pagination: `{count, next, previous, results}`. Dashboard helpers follow same-origin pages to retain their existing whole-team displays.
 - The Performance screen counts current members' assignments within the current team, across all time, from the task list the dashboard already has. Completion rate is a ratio of completed to assigned subtasks, not a measure of individual productivity.
 - `frontend/js/api.js` owns authentication, refresh rotation, logout, error normalization, page traversal and polling. Both tokens rotate together. Concurrent requests share refresh; supported browsers also coordinate refresh across tabs using Web Locks. Logout blacklists the submitted refresh token and clears session keys; if the server cannot be reached, the page says so and stays signed in. An already-issued access token can remain valid until expiry, provided membership remains eligible.
+- `frontend/js/combine.js` holds the rules for combining edits, without page access; `leader-dashboard.js` asks about the clashes and saves again with the newest revision. The server still refuses every stale save.
+- `users/demo.py` creates the demo teams. Each new demo first deletes demo teams older than a day and keeps at most 100. Demo people have no password and get no email; real accounts cannot join or move into a demo team, nor the other way round. Set `DEMO_ENABLED=False` to switch it off.
 - `frontend/desk.html` and `frontend/js/desk.js` hold what both dashboards share; each dashboard adds its own screens and script. `frontend/index.html` with `frontend/js/auth.js` serves login, both sign-up pages and password reset. Colours are set once, at the top of `frontend/css/app.css`. Editable user content is escaped; tasks with identical titles group by ID. Datetime inputs convert local time to explicit UTC instants. Dialogs manage focus, keyboard navigation and Escape.
 - Automatic refresh runs only in visible tabs, waits for previous refresh completion, backs off on failures, and scales its interval with page/request count. Changes initiated by the user refresh the relevant display immediately.
 

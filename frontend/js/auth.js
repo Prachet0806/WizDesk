@@ -64,9 +64,7 @@
   async function send() {
     const email = typed('email'), password = $('password').value;
     if (page === 'login') {
-      const {user} = await post('login', {email, password});
-      localStorage.setItem('user', JSON.stringify(user));
-      location.assign(user.role === 'LEADER' ? '/leader-dashboard.html' : '/member-dashboard.html');
+      WizDeskAPI.enter((await post('login', {email, password})).user);
     } else if (signUp) {
       const team = page === 'create' ? {teamName: typed('team')} : {teamCode: typed('code').toUpperCase()};
       const result = await post(page === 'create' ? 'send-verification' : 'send-member-verification', {name: typed('name'), email, password, ...team});
@@ -115,6 +113,22 @@
     $('error').textContent = 'That link is not complete. Ask for a new one here.';
   }
   paint(); // The browser may have filled fields in already.
+
+  if ($('demo')) {
+    // A link copied from a demo opens that same team, so both roles can be seen side by side.
+    const team = new URLSearchParams(location.hash.slice(1)).get('demo');
+    if (team) $('demo-title').textContent = 'Open the shared demo';
+    const buttons = $('demo').querySelectorAll('button');
+    $('demo').addEventListener('click', async (event) => {
+      const role = event.target.closest('button')?.dataset.role;
+      if (!role) return;
+      $('demo-error').textContent = '';
+      buttons.forEach((button) => {button.disabled = true;});
+      try {WizDeskAPI.enter((await post('demo', {role, ...(team && {team})})).user);}
+      catch (error) {$('demo-error').textContent = explain(error);}
+      finally {buttons.forEach((button) => {button.disabled = false;});}
+    });
+  }
 
   if (!signUp) return;
   $('resend-form').addEventListener('submit', async (event) => {

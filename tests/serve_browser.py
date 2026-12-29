@@ -22,6 +22,7 @@ def main():
         from rest_framework.settings import api_settings
 
         api_settings.DEFAULT_THROTTLE_RATES["auth"] = "100/minute"
+        api_settings.DEFAULT_THROTTLE_RATES["anon"] = "1000/hour"
         # Small pages, so the few fixtures still cover following page links.
         from rest_framework.pagination import PageNumberPagination
 

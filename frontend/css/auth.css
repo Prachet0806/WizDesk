@@ -11,6 +11,7 @@
 .sheet .go { width: 100%; font-size: 16px; }
 .sheet .foot { margin-top: 14px; }
 .sheet .link { display: inline-flex; align-items: center; font-weight: 600; }
+.demo { display: grid; gap: 8px; margin-top: 14px; padding-top: 18px; border-top: 1px solid var(--line); }
 .sheet summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; text-decoration: underline; }
 .password { display: flex; gap: 8px; }
 .sheet .field[name=code] { font-size: 20px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; }

@@ -116,6 +116,7 @@ function drawPanel() {
     ${x.description && html`<div class="under small wrap" style="white-space: pre-line">${x.description}</div>`}
     <div class="under meter"><select class="field" data-do="assign" data-id="${x.id}" aria-label="Person for ${x.title}" ${isDone(x) ? html`disabled` : locked}>${personOptions(x)}</select>
     <span class="small when ${isLate(x) ? 'late' : ''}">${isDone(x) ? 'Done' : dueText(x, true)}</span></div></li>`));
+  showHistory(task);
 }
 
 // Finished work keeps the name of people who have left the team.
@@ -191,6 +192,76 @@ function readForm() {
   return {title, description: $('form-description').value, priority: $('form-priority').value, subtasks};
 }
 
+/* ---- Two people edited the same task: combine.js finds the clashes, this asks about them. ---- */
+const personName = (id) => members.find((x) => x.id === id)?.name;
+const choiceText = {
+  title: (value) => value, description: (value) => value || 'No details', priority: (value) => PRIORITY[value],
+  deadline: (value) => value ? `${day(value)} ${clock(value)}` : 'No date',
+  assigned_to: (value, x) => (value ? personName(value) || x?.assigned_to_name || 'Former member' : 'No one yet') + (x && isDone(x) ? ', already done' : ''),
+};
+function question({what, subtask}) {
+  const it = subtask === undefined ? 'this task' : `“${subtask}”`;
+  return {
+    removed: `You removed ${it}, but it was changed meanwhile.`, gone: `${it} was removed while you changed it.`,
+    title: `You both renamed ${it}. Which name stays?`, assigned_to: `Who does ${it}?`,
+  }[what] || `You both changed the ${{description: 'details', priority: 'priority', deadline: 'due date'}[what]} of ${it}. Which one stays?`;
+}
+function choices(clash, events) {
+  if (clash.what === 'removed') return ['Remove it', 'Keep it'];
+  if (clash.what === 'gone') return ['Bring it back with your changes', 'Leave it removed'];
+  const theirs = events.find((event) => event.changes?.some((x) => x.what === clash.what && x.id === clash.id));
+  const text = choiceText[clash.what];
+  return [html`${text(clash.mine)}<span class="small">Chosen by you</span>`, html`${text(clash.theirs, clash.now)}<span class="small">${theirs ? `Chosen by ${eventPerson(theirs).replace('You', 'you in another window')}` : 'Saved now'}</span>`];
+}
+// The person's own edit, in the same words as the history.
+const myLines = (before, edit) => [
+  ...TASK_FIELDS.filter((what) => what in edit).map((what) => ({what, to: edit[what]})),
+  ...edit.deleted_subtask_ids.map((id) => ({what: 'removed', id, subtask: subtaskIn(before, id).title})),
+  ...edit.subtasks.flatMap((x) => x.id ? Object.keys(x).filter((what) => what !== 'id').map((what) => {
+    const old = subtaskIn(before, x.id);
+    return {what, id: x.id, subtask: old.title, from: old.assigned_to_name, to: what === 'assigned_to' ? personName(x[what]) : x[what]};
+  }) : [{what: 'added', subtask: x.title}]),
+];
+async function settle(before, edit, clashes, events) {
+  const clashing = (x) => clashes.some((clash) => clash.id === x.id && (clash.what === x.what || clash.what === 'gone'));
+  const combined = (name, changes, action) => changes.filter((x) => !clashing(x)).map((x) => html`<li>${chip(['Combined', 'd'])}<span class="wrap"><strong>${name}</strong> ${sentence(x, action)}</span></li>`);
+  const who = [...new Set(events.map(eventPerson))];
+  const asked = new Set(clashes.map((x) => x.mine)); // Subtasks to bring back are a question, not a line.
+  $('combine-title').textContent = `${who.length ? new Intl.ListFormat('en').format(who) : 'Someone'} changed this task while you were editing`;
+  drawn.delete($('combine-list')); // Always start from the suggested answers.
+  fill($('combine-list'), html`<ul>${events.map((event) => combined(eventPerson(event), event.changes || [], event.action))}${combined('You', myLines(before, {...edit, subtasks: edit.subtasks.filter((x) => !asked.has(x))}))}</ul>
+    ${clashes.map((clash, i) => html`<fieldset><legend>${question(clash)}</legend><div class="picks">${choices(clash, events).map((label, side) => html`<label>
+      <input type="radio" name="clash-${i}" value="${side ? 'theirs' : 'mine'}" ${side === Number(clash.what === 'removed') && html`checked`}><span class="wrap">${label}</span></label>`)}</div></fieldset>`)}`);
+  const dialog = $('combine');
+  dialog.returnValue = '';
+  dialog.showModal();
+  await new Promise((closed) => dialog.addEventListener('close', closed, {once: true}));
+  if (dialog.returnValue !== 'yes') return false;
+  clashes.forEach((clash, i) => {if (dialog.querySelector(`[name=clash-${i}]:checked`).value === 'theirs') clash.drop();});
+  return true;
+}
+// Saves an edit on top of whatever others saved since `before`. Gives null if the person goes back.
+async function saveEdit(before, edit) {
+  const others = new Set();
+  for (;;) {
+    try {
+      const {task} = await call(`/tasks/${before.id}/`, 'PUT', {...edit, expected_updated_at: before.updated_at});
+      return {task, others: [...others]};
+    } catch (error) {
+      if (error.refused === 404) throw new Error('This task was deleted while you were editing. Copy what you need, then press Cancel.');
+      if (error.refused !== 409) throw error;
+    }
+    const [now, history] = await Promise.all([call(`/tasks/${before.id}/`), call(`/tasks/${before.id}/history/`)]);
+    const events = history.filter((event) => event.created_at > before.updated_at);
+    const result = combine(before, now, edit);
+    if (result.clashes.length && !await settle(before, result.edit, result.clashes, events)) return null;
+    if (before.subtasks.length && !result.edit.subtasks.some((x) => !x.id) && now.subtasks.length === result.edit.deleted_subtask_ids.length) throw new Error('Someone removed the other subtasks. Add at least one subtask.');
+    events.forEach((event) => others.add(event.actor === user.id ? 'you in another window' : eventPerson(event)));
+    before = now;
+    edit = result.edit;
+  }
+}
+
 /* ---- People ---- */
 function drawPeople() {
   fill($('join-code'), user.team_code);
@@ -242,7 +313,7 @@ Object.assign(actions, {
   async addSubtask() {
     const input = $('quick-title'), title = input.value.trim(), task = allTasks.find((x) => x.id === openId);
     if (!title) return;
-    keepTask((await call(`/tasks/${task.id}/`, 'PUT', {subtasks: [{title}], expected_updated_at: task.updated_at})).task);
+    keepTask((await saveEdit(task, {subtasks: [{title}], deleted_subtask_ids: []})).task);
     input.value = '';
   },
   addRow() {formTouched = true; addRow({title: ''}); $('form-subtasks').lastElementChild.querySelector('input').focus();},
@@ -252,20 +323,18 @@ Object.assign(actions, {
     $('form-error').textContent = '';
     try {
       const values = readForm(), before = formTask;
-      const task = before ? (await call(`/tasks/${before.id}/`, 'PUT', {
-        ...values, expected_updated_at: before.updated_at,
-        deleted_subtask_ids: before.subtasks.map((x) => x.id).filter((id) => !values.subtasks.some((x) => x.id === id)),
-      })).task : await call('/tasks/', 'POST', values);
+      const saved = before ? await saveEdit(before, taskEdit(before, values)) : {task: await call('/tasks/', 'POST', values), others: []};
+      if (!saved) {
+        $('form-error').textContent = 'Not saved yet. What you typed is still here.';
+        return;
+      }
+      const {task, others} = saved;
       $('task-search').value = '';
       picked.tasks = isOver(task) ? 'completed' : 'active';
       closeForm(`#tasks/${task.id}`);
       keepTask(task);
-      say(before ? 'Changes saved' : 'Task created');
-    } catch (error) {
-      const stale = error.refused === 409;
-      $('form-error').textContent = stale ? 'Someone changed this task while you were editing. Copy what you need, press Cancel, then open Edit again.' : explain(error);
-      if (stale) load().catch(() => {}); // So the next Edit starts from the newest version.
-    }
+      say(others.length ? `Saved, combined with changes by ${new Intl.ListFormat('en').format(others)}` : before ? 'Changes saved' : 'Task created');
+    } catch (error) {$('form-error').textContent = explain(error);}
   },
   async deleteTask() {
     const task = formTask;

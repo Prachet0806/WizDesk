@@ -102,6 +102,17 @@
                 </div>
             </div>
             {% if screen == "login" %}<div class="foot"><a class="link" href="/reset-password.html">Forgot your password?</a></div>{% endif %}
+            {% if screen == "login" and demo %}
+            <section class="demo" id="demo" aria-labelledby="demo-title">
+                <h2 id="demo-title">Just looking?</h2>
+                <p class="small">Try a sample team without an account. It is yours alone and is deleted after a day.</p>
+                <div class="pair">
+                    <button type="button" class="quiet" data-role="LEADER">Try as leader</button>
+                    <button type="button" class="quiet" data-role="MEMBER">Try as member</button>
+                </div>
+                <p class="error" id="demo-error" role="alert"></p>
+            </section>
+            {% endif %}
             {% if screen == "reset" %}<div class="foot" id="foot"><a class="link" href="/index.html">Back to log in</a></div>{% endif %}
             {% if screen == "join" or screen == "create" %}
             <details class="foot" id="resend" hidden>

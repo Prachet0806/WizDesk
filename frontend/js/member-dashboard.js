@@ -81,6 +81,7 @@ function drawPanel() {
     <div class="small wrap">${isMine(x) ? 'You' : x.assigned_to_name || 'No one yet'}, ${dueText(x, true)}</div>
     ${x.description && html`<div class="small wrap" style="white-space: pre-line">${x.description}</div>`}</div>
     ${!x.assigned_to && !isOver(task) ? takeButton(x) : chip(subtaskStatus(x))}</li>`));
+  showHistory(task);
 }
 
 /* ---- Move to another team ---- */

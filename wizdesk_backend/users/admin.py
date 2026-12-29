@@ -35,7 +35,8 @@ class CustomUserAdmin(UserAdmin):
 
 @admin.register(Team)
 class TeamAdmin(admin.ModelAdmin):
-    list_display = ("name", "code", "leader", "created_at")
+    list_display = ("name", "code", "leader", "created_at", "demo")
+    list_filter = ("demo",)
     search_fields = ("name", "code", "leader__email")
 
 

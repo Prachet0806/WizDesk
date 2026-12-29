@@ -1,8 +1,10 @@
 import uuid
 
 from django.contrib.auth.models import AbstractUser
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 from django.db.models.functions import Lower
+from django.utils import timezone
 
 
 class Team(models.Model):
@@ -14,6 +16,8 @@ class Team(models.Model):
         "User", on_delete=models.PROTECT, related_name="led_teams", null=True
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    # A visitor's sample team: see demo.py, which also deletes it.
+    demo = models.BooleanField(default=False)
 
     def __str__(self):
         return f"{self.name} ({self.code})"
@@ -148,7 +152,10 @@ class AuditEvent(models.Model):
     action = models.CharField(max_length=64)
     target_type = models.CharField(max_length=32)
     target_id = models.CharField(max_length=36)
-    created_at = models.DateTimeField(auto_now_add=True)
+    # Task history: which task, and what became of it. Null means "not recorded".
+    task_id = models.UUIDField(null=True, db_index=True)
+    changes = models.JSONField(null=True, encoder=DjangoJSONEncoder)
+    created_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         indexes = [models.Index(fields=["team", "-created_at"])]

@@ -4,6 +4,7 @@ from .views import (
     ApproveMemberView,
     AuthConfigView,
     DeleteRejectedMemberView,
+    DemoView,
     LoginView,
     LogoutView,
     MeView,
@@ -52,6 +53,7 @@ urlpatterns = [
         VerifyMemberEmailView.as_view(),
         name="verify-member-email",
     ),
+    path("demo/", DemoView.as_view(), name="demo"),
     path("login/", LoginView.as_view(), name="login"),
     path("me/", MeView.as_view(), name="me"),
     # Team Lists

@@ -30,6 +30,14 @@
     </div>
 
     <main class="page">
+        <div class="box note row between" id="demo" hidden>
+            <div class="demo-text"><div class="strong">This is your own demo team</div>
+                <div class="small">It is deleted a day after it started. To see both roles at once, open the copied link in a private window.</div></div>
+            <div class="row">
+                <button type="button" class="quiet" data-do="switchRole" id="switch-role"></button>
+                <button type="button" class="quiet" data-do="copyDemo">Copy link</button>
+            </div>
+        </div>
         <header class="top">
             <h1 id="heading" tabindex="-1">WizDesk</h1>
             {% block action %}{% endblock %}
@@ -47,6 +55,7 @@
     <button type="button" data-do="hideToast">Close</button>
 </div></div>
 
+{% block dialogs %}{% endblock %}
 <dialog id="ask" role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-text">
     <form method="dialog">
         <h2 id="ask-title"></h2>

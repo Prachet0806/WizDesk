@@ -141,6 +141,7 @@ class Subtask(models.Model):
             set_subtask_state(self)
             self.save()
             refresh_parent(parent)
+            self.task = parent
 
     def __str__(self):
         return f"{self.title} (Task: {self.task.title})"

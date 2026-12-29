@@ -15,6 +15,7 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 from django.views.generic import TemplateView
@@ -32,7 +33,10 @@ def handler404(request, exception):
 
 
 def page(template, screen=None):
-    return TemplateView.as_view(template_name=template, extra_context={"screen": screen})
+    return TemplateView.as_view(
+        template_name=template,
+        extra_context={"screen": screen, "demo": settings.DEMO_ENABLED},
+    )
 
 
 urlpatterns = [

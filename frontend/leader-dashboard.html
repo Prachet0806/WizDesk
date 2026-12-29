@@ -86,6 +86,10 @@
             <button type="submit" class="quiet">Add</button>
         </form>
     </div>
+    <details class="history" id="history">
+        <summary>History</summary>
+        <div id="history-list"></div>
+    </details>
 </div>
 <form id="task-form" data-do="saveTask" novalidate hidden>
     <h2 id="form-heading"></h2>
@@ -110,4 +114,19 @@
 </form>
 {% endblock %}
 
-{% block script %}<script src="{% static 'js/leader-dashboard.js' %}"></script>{% endblock %}
+{% block dialogs %}
+<dialog id="combine" aria-labelledby="combine-title">
+    <form method="dialog">
+        <h2 id="combine-title" tabindex="-1" autofocus></h2>
+        <p class="small">Everything that fits together is combined. Choose where it does not.</p>
+        <div id="combine-list"></div>
+        <div class="row">
+            <button class="go" value="yes">Save both people’s work</button>
+            <button class="quiet" value="">Back to editing</button>
+        </div>
+    </form>
+</dialog>
+{% endblock %}
+
+{% block script %}<script src="{% static 'js/combine.js' %}"></script>
+<script src="{% static 'js/leader-dashboard.js' %}"></script>{% endblock %}

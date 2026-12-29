@@ -6,8 +6,8 @@ from .models import Team, TeamTransferRequest, User
 class TeamSerializer(serializers.ModelSerializer):
     class Meta:
         model = Team
-        fields = ["id", "code", "name", "leader", "created_at"]
-        read_only_fields = ["id", "code", "created_at"]
+        fields = ["id", "code", "name", "leader", "created_at", "demo"]
+        read_only_fields = ["id", "code", "created_at", "demo"]
 
 
 class UserSerializer(serializers.ModelSerializer):

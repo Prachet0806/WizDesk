@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "build": "python wizdesk_backend/manage.py collectstatic --noinput",
-    "test": "node --test tests/frontend/api.test.cjs",
+    "test": "node --test tests/frontend/api.test.cjs tests/frontend/combine.test.cjs",
     "test:browser": "playwright test"
   },
   "dependencies": {

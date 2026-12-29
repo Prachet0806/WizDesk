@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from users.models import AuditEvent
 
 from .models import Subtask, Task
 
@@ -60,6 +61,14 @@ class TaskSerializer(serializers.ModelSerializer):
 
     def get_created_by_name(self, obj):
         return obj.created_by.name if obj.created_by else None
+
+
+class HistorySerializer(serializers.ModelSerializer):
+    actor_name = serializers.CharField(source="actor.name", default=None)
+
+    class Meta:
+        model = AuditEvent
+        fields = ["id", "action", "actor", "actor_name", "changes", "created_at"]
 
 
 class StrictText(serializers.CharField):
