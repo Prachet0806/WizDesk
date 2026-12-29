@@ -4,7 +4,7 @@ from unittest.mock import patch
 from django.core.cache import cache
 from django.core.management import call_command
 from django.db import IntegrityError, OperationalError, connection, transaction
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
@@ -484,9 +484,13 @@ class RegressionTests(TestCase):
             ).status_code
 
         with patch.object(api_settings, "NUM_PROXIES", 1):
-            codes = [login(f"10.0.0.{i}, 203.0.113.7") for i in range(11)]
-            self.assertEqual(codes, [401] * 10 + [429])
+            codes = [login(f"10.0.0.{i}, 203.0.113.7") for i in range(31)]
+            self.assertEqual(codes, [401] * 30 + [429])
             self.assertEqual(login("10.0.0.1, 203.0.113.8"), 401)
+
+    def test_logout_is_never_refused_for_too_many_requests(self):
+        codes = {APIClient().post("/api/auth/logout/").status_code for _ in range(101)}
+        self.assertEqual(codes, {204})
 
     def test_page_loads_and_session_renewal_do_not_use_up_a_shared_address(self):
         for _ in range(101):
@@ -506,21 +510,65 @@ class RegressionTests(TestCase):
         ):
             self.assertEqual(APIClient().post(path, [], format="json").status_code, 400)
 
-    def test_pagination_and_assigned_queries_are_bounded(self):
-        task = Task.objects.create(title="Same", team=self.team, created_by=self.leader)
+    def test_task_list_is_paginated_with_bounded_queries(self):
+        tasks = Task.objects.bulk_create(
+            [Task(title=f"T{i}", team=self.team) for i in range(105)]
+        )
         Subtask.objects.bulk_create(
-            [
-                Subtask(task=task, title=f"S{i}", assigned_to=self.member)
-                for i in range(25)
-            ]
+            [Subtask(task=x, title="S", assigned_to=self.member) for x in tasks]
         )
         with CaptureQueriesContext(connection) as captured:
-            response = self.client.get(f"/api/tasks/user/{self.member.pk}/subtasks/")
-        self.assertEqual(response.data["count"], 25)
-        self.assertEqual(len(response.data["results"]), 20)
+            response = self.client.get(f"/api/tasks/team/{self.team.code}/")
+        self.assertEqual(response.data["count"], 105)
+        self.assertEqual(len(response.data["results"]), 100)
         self.assertIsNotNone(response.data["next"])
         self.assertLessEqual(len(captured), 6)
-        self.assertEqual(response.data["results"][0]["task_id"], str(task.pk))
+
+    def test_subtasks_keep_their_order_when_one_changes(self):
+        titles = ["plan", "build", "test", "ship"]
+        task = self.client.post(
+            "/api/tasks/",
+            {"title": "Release", "subtasks": [{"title": x} for x in titles]},
+            format="json",
+        ).data
+        first = task["subtasks"][0]
+        self.assertEqual(first["title"], "plan")
+        self.client.put(
+            f"/api/tasks/subtask/{first['id']}/",
+            {"assigned_to": str(self.member.pk)},
+            format="json",
+        )
+        shown = self.client.get(f"/api/tasks/{task['id']}/").data["subtasks"]
+        self.assertEqual([x["title"] for x in shown], titles)
+
+    def test_admin_changes_to_subtasks_update_the_whole_task(self):
+        task = Task.objects.create(title="T", team=self.team)
+        done, extra = (
+            Subtask.objects.create(
+                task=task, title=x, assigned_to=self.member, progress="in_progress", status="taken"
+            )
+            for x in ("done", "extra")
+        )
+        staff = Client()
+        staff.force_login(
+            User.objects.create_superuser("root", "root@example.com", "p", name="Root")
+        )
+        for method, url, data in (
+            ("change", f"/admin/tasks/subtask/{done.pk}/change/", {
+                "title": "done", "description": "", "assigned_to": self.member.pk,
+                "progress": "completed", "priority": "medium", "deadline_0": "", "deadline_1": "",
+            }),
+            ("delete", "/admin/tasks/subtask/", {
+                "action": "delete_selected", "_selected_action": extra.pk, "post": "yes",
+            }),
+        ):
+            with self.subTest(method):
+                self.assertEqual(staff.post(url, data).status_code, 302)
+        done.refresh_from_db()
+        task.refresh_from_db()
+        self.assertEqual((done.status, task.status), ("completed", "completed"))
+        self.assertIsNotNone(done.completed_at)
+        self.assertEqual(task.subtasks.count(), 1)
 
     def test_task_detail_queries_do_not_grow_with_subtasks(self):
         task = Task.objects.create(title="Big", team=self.team, created_by=self.leader)
@@ -538,20 +586,6 @@ class RegressionTests(TestCase):
             counts.append(len(captured))
         self.assertEqual(len(response.data["subtasks"]), 20)
         self.assertEqual(counts[0], counts[1])
-
-    def test_current_team_performance_excludes_old_team_history(self):
-        old = Team.objects.create(code="OLD001", name="Old")
-        task = Task.objects.create(title="Historical", team=old, created_by=self.leader)
-        Subtask.objects.create(
-            task=task,
-            title="Done",
-            assigned_to=self.member,
-            progress="completed",
-            status="completed",
-        )
-        response = self.client.get(f"/api/performance/team/{self.team.code}/")
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data["memberStats"][0]["assigned_tasks"], 0)
 
     def test_repair_dry_run_does_not_mutate_and_apply_repairs_derived_state(self):
         task = Task.objects.create(

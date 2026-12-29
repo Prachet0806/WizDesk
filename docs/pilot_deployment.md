@@ -48,7 +48,7 @@ LOG_LEVEL=INFO
 
 `NUM_PROXIES` is the number of proxies that add an address to `X-Forwarded-For`. Rate limits use it to find the caller's real address. Without it, a caller can invent an address and dodge the login limit. Too low a value can put all users under one shared limit. Too high a value lets callers invent an address again. To find it, start at 1 and check both points after each deploy:
 
-1. Send 11 wrong logins within a minute, each with a different made-up `X-Forwarded-For` value. The 11th must return 429.
+1. Send 31 wrong logins within a minute, each with a different made-up `X-Forwarded-For` value. The 31st must return 429.
 2. Straight away, try to sign in from another network, such as a phone on mobile data. It must not return 429.
 
 If either check fails, raise the number by one and repeat. Keep the lowest number that passes both.

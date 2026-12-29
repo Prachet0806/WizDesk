@@ -22,6 +22,10 @@ def main():
         from rest_framework.settings import api_settings
 
         api_settings.DEFAULT_THROTTLE_RATES["auth"] = "100/minute"
+        # Small pages, so the few fixtures still cover following page links.
+        from rest_framework.pagination import PageNumberPagination
+
+        PageNumberPagination.page_size = 20
         from django.contrib.staticfiles.handlers import StaticFilesHandler
         from django.core.management import call_command
         from django.core.wsgi import get_wsgi_application

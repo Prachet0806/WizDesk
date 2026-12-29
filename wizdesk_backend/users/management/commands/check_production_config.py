@@ -50,8 +50,6 @@ class Command(BaseCommand):
             failures.append("CSRF_COOKIE_SECURE must be True")
         if settings.SECURE_HSTS_SECONDS < 31536000:
             failures.append("SECURE_HSTS_SECONDS must be at least 31536000")
-        if settings.CORS_ALLOW_ALL_ORIGINS:
-            failures.append("CORS_ALLOW_ALL_ORIGINS must be False")
         if not settings.EMAIL_VERIFICATION_REQUIRED:
             failures.append("EMAIL_VERIFICATION_REQUIRED must be True")
         if settings.EMAIL_BACKEND != "anymail.backends.resend.EmailBackend":

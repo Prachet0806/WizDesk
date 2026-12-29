@@ -154,7 +154,7 @@ test('a 401 from an old request cannot expire a replacement session', async () =
 });
 
 test('polling waits for completion, skips hidden tabs and backs off on failure', async () => {
-  const app = client(async () => json({}, 429));
+  const app = client(async () => app.ok ? new Response(null, {status: 204}) : json({}, 429));
   let calls = 0, finish;
   app.api.poll(async () => {calls++; await new Promise(resolve => {finish = resolve;}); await app.fetch('/api/tasks/');});
   const [{fn, delay}] = app.timers.values();
@@ -166,6 +166,10 @@ test('polling waits for completion, skips hidden tabs and backs off on failure',
   app.document.visibilityState = 'hidden';
   await [...app.timers.values()][0].fn();
   assert.equal(calls, 1);
+  await assert.rejects(app.api.logout(), /still logged in/);
+  assert.equal(app.data.get('user'), '{}');
+  assert.deepEqual(app.redirects, []);
+  app.ok = true;
   await app.api.logout();
   assert.equal(app.timers.size, 0);
 });

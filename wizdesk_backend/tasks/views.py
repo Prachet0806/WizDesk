@@ -90,30 +90,6 @@ class TaskDetailView(APIView):
         return Response({"message": "Task deleted successfully"})
 
 
-class UserAssignedSubtasksView(generics.ListAPIView):
-    permission_classes = [IsApprovedTeamMember]
-    serializer_class = SubtaskSerializer
-
-    def get_queryset(self):
-        user = self.request.user
-        if user.pk != self.kwargs["user_id"]:
-            if not (
-                user.role == User.Role.LEADER
-                and user.team.leader_id == user.pk
-                and User.objects.filter(
-                    pk=self.kwargs["user_id"], team=user.team
-                ).exists()
-            ):
-                raise PermissionDenied("Unauthorized")
-        return (
-            Subtask.objects.filter(
-                assigned_to_id=self.kwargs["user_id"], task__team=user.team
-            )
-            .select_related("task", "assigned_to")
-            .order_by("-created_at", "-pk")
-        )
-
-
 def locked_subtask(actor, subtask_id):
     # Parent-first locking is shared with aggregate edits and all state changes.
     snapshot = get_object_or_404(Subtask, pk=subtask_id, task__team=actor.team)

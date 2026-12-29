@@ -68,18 +68,15 @@ INSTALLED_APPS = [
     "rest_framework",
     "rest_framework_simplejwt",
     "rest_framework_simplejwt.token_blacklist",
-    "corsheaders",
     "anymail",
     # Local apps
     "users",
     "tasks",
-    "performance",
 ]
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",  # Whitenoise for static files
-    "corsheaders.middleware.CorsMiddleware",  # CORS
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -87,16 +84,6 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
-
-CORS_ALLOW_ALL_ORIGINS = os.getenv("CORS_ALLOW_ALL_ORIGINS", "False").lower() == "true"
-
-CORS_ALLOWED_ORIGINS = [
-    origin.strip()
-    for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
-    if origin.strip()
-]
-
-CORS_ALLOW_CREDENTIALS = os.getenv("CORS_ALLOW_CREDENTIALS", "False").lower() == "true"
 
 TEMPLATES = [
     {
@@ -116,9 +103,6 @@ TEMPLATES = [
 WSGI_APPLICATION = "wizdesk_backend.wsgi.application"
 ROOT_URLCONF = "wizdesk_backend.urls"
 
-
-# Database
-# https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
@@ -145,7 +129,6 @@ SECURE_HSTS_PRELOAD = os.getenv("SECURE_HSTS_PRELOAD", "False") == "True"
 SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "False") == "True"
 CSRF_COOKIE_SECURE = os.getenv("CSRF_COOKIE_SECURE", "False") == "True"
 SECURE_CONTENT_TYPE_NOSNIFF = True
-SECURE_BROWSER_XSS_FILTER = True
 X_FRAME_OPTIONS = "DENY"
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 
@@ -173,12 +156,12 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": "100/hour",
         "user": "1000/hour",
-        "auth": "10/minute",
-        "registration": "5/minute",
+        "auth": "30/minute",
+        "registration": "20/minute",
         "mutation": "60/minute",
     },
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
-    "PAGE_SIZE": 20,
+    "PAGE_SIZE": 100,
 }
 
 # JWT Config
@@ -203,8 +186,8 @@ SIMPLE_JWT = {
     "LEEWAY": 0,
 }
 
-# Email verification is currently ON HOLD — registrations auto-verify.
-# Set EMAIL_VERIFICATION_REQUIRED=True to re-enable the send/verify flow.
+# Off for local development, where registrations auto-verify. Production requires it:
+# see check_production_config.
 EMAIL_VERIFICATION_REQUIRED = (
     os.getenv("EMAIL_VERIFICATION_REQUIRED", "False") == "True"
 )
@@ -218,7 +201,10 @@ EMAIL_BACKEND = os.getenv(
     if os.getenv("RESEND_API_KEY")
     else "django.core.mail.backends.console.EmailBackend",
 )
-ANYMAIL = {"RESEND_API_KEY": os.getenv("RESEND_API_KEY", "")}
+ANYMAIL = {
+    "RESEND_API_KEY": os.getenv("RESEND_API_KEY", ""),
+    "REQUESTS_TIMEOUT": 5,  # Seconds. People wait for this, and so does a server thread.
+}
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "noreply@wizdesk.local")
 # Frontend base URL used to build verification links sent by email.
 FRONTEND_URL = os.getenv("FRONTEND_URL", "").rstrip("/") or (

@@ -11,7 +11,7 @@ WizDesk calls its workspace a **team**. Tasks belong directly to a team; there i
 | Anonymous | No | No | No | No | No | No |
 | User with `ADMIN` role | Yes in their current team | No | No | No | No | Only if `is_staff` |
 
-The API reads current membership from the database for each JWT request and refresh. A changed role or team takes effect on the next request; rejected or detached users cannot use an already issued access token. Leader mutations lock and recheck the actor inside the transaction. Task and subtask detail lookups include the current team, and list endpoints cannot return another team's rows. The assigned-subtask endpoint also rejects another team's user ID.
+The API reads current membership from the database for each JWT request and refresh. A changed role or team takes effect on the next request; rejected or detached users cannot use an already issued access token. Leader mutations lock and recheck the actor inside the transaction. Task and subtask detail lookups include the current team, and list endpoints cannot return another team's rows.
 
 Joining with a team code creates a pending member. The current leader must approve the member before task access. The code is a join credential, not a single-use invitation. There is no invitation object, expiry, or revocation flow yet.
 

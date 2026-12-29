@@ -12,8 +12,6 @@ class TeamSerializer(serializers.ModelSerializer):
 
 class UserSerializer(serializers.ModelSerializer):
     team = TeamSerializer(read_only=True)
-    assigned_tasks = serializers.IntegerField(read_only=True, default=0)
-    completed_tasks = serializers.IntegerField(read_only=True, default=0)
 
     class Meta:
         model = User
@@ -30,8 +28,6 @@ class UserSerializer(serializers.ModelSerializer):
             "approved_at",
             "rejected_by",
             "rejected_at",
-            "assigned_tasks",
-            "completed_tasks",
             "date_joined",
         ]
         read_only_fields = [

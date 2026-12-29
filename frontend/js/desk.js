@@ -130,7 +130,7 @@ async function call(path, method = 'GET', body) {
   const response = await fetch(`/api${path}`, {method, headers: body ? {'Content-Type': 'application/json'} : {}, body: body && JSON.stringify(body)});
   if (response.ok) return response.json();
   const problem = await response.json().catch(() => ({}));
-  throw Object.assign(new Error(problem.error || 'Something went wrong. Please try again.'), {refused: true});
+  throw Object.assign(new Error(problem.error || 'Something went wrong. Please try again.'), {refused: response.status});
 }
 function keepTask(task) {
   loads++;

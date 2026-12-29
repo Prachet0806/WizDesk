@@ -85,7 +85,6 @@ class DeploymentSettingsTests(SimpleTestCase):
             RESEND_API_KEY="test-only",
             DEFAULT_FROM_EMAIL="WizDesk <noreply@example.com>",
             WEB_CONCURRENCY="1",
-            CORS_ALLOW_ALL_ORIGINS="False",
         )
         result = subprocess.run(
             [sys.executable, "manage.py", "check_production_config"],
@@ -111,10 +110,12 @@ class DeploymentSettingsTests(SimpleTestCase):
         parsed = subprocess.run(
             [sys.executable, "-c", "from wizdesk_backend import settings; "
              "print(settings.DATABASES['default']['CONN_MAX_AGE']); "
-             "print(settings.DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'])"],
+             "print(settings.DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS']); "
+             "import django; django.setup(); from django.core.mail import get_connection; "
+             "print(get_connection().timeout)"],
             env=env, capture_output=True, text=True, check=True,
         )
-        self.assertEqual(parsed.stdout.splitlines(), ["0", "True"])
+        self.assertEqual(parsed.stdout.splitlines(), ["0", "True", "5"])
         env["SECURE_SSL_REDIRECT"] = "False"
         invalid = subprocess.run(
             [sys.executable, "manage.py", "check_production_config"],

@@ -59,5 +59,4 @@ urlpatterns = [
         "api/token/refresh/", EligibleTokenRefreshView.as_view(), name="token_refresh"
     ),
     path("api/", include("tasks.urls")),
-    path("api/performance/", include("performance.urls")),
 ]

@@ -90,10 +90,8 @@ class AuthorizationMatrixTests(TestCase):
         outsider = self.client_for(self.outsider)
         for url in (
             f"/api/tasks/team/{self.alpha.code}/",
-            f"/api/tasks/user/{self.member.pk}/subtasks/",
             f"/api/auth/team/{self.alpha.code}/all-members/",
             f"/api/auth/team/{self.alpha.code}/pending-requests/",
-            f"/api/performance/team/{self.alpha.code}/",
         ):
             with self.subTest(url=url):
                 self.assertIn(outsider.get(url).status_code, (403, 404))
@@ -192,6 +190,28 @@ class AuthorizationMatrixTests(TestCase):
         self.member.refresh_from_db()
         self.assertEqual(self.member.team, self.beta)
         self.assertEqual(self.member.status, User.Status.PENDING)
+
+        # A team's rejection does not stop them from asking another team.
+        for team, expected in ((self.alpha, self.alpha), (self.beta, self.beta)):
+            User.objects.filter(pk=self.member.pk).update(
+                team=self.alpha, status=User.Status.REJECTED
+            )
+            self.client_for(None).post(
+                "/api/auth/send-member-verification/",
+                {
+                    "name": "Any Name",
+                    "email": self.member.email,
+                    "password": "BlueRiver!2031",
+                    "teamCode": team.code,
+                },
+                format="json",
+            )
+            self.member.refresh_from_db()
+            self.assertEqual(self.member.team, expected)
+            # The team that said no is not asked again.
+            self.assertEqual(
+                self.member.status, "REJECTED" if team == self.alpha else "PENDING"
+            )
 
         # Someone who still has a team cannot be moved this way.
         self.pending.set_password("BlueRiver!2031")

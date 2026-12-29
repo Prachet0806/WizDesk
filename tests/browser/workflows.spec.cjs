@@ -127,9 +127,81 @@ test('a refresh keeps typed text, and an edit made elsewhere is not overwritten'
   await page.evaluate(() => refresh());
   await expect(page.getByLabel('Task name', {exact: true})).toHaveValue('My version');
   await page.getByRole('button', {name: 'Save changes'}).click();
-  await expect(page.locator('#form-error')).not.toBeEmpty();
+  await expect(page.locator('#form-error')).toContainText('Someone changed this task');
   await expect(page.getByLabel('Task name', {exact: true})).toHaveValue('My version');
   expect((await api(page, `/tasks/${id}/`)).title).toBe('Their version');
+});
+
+test('after a refused save, editing again starts from the newest version', async ({page}) => {
+  await login(page, 'leader');
+  const {id, updated_at} = await api(page, '/tasks/', 'POST', {title: 'Refused once', subtasks: [{title: 'Keep me'}]});
+  await page.evaluate(() => load());
+  await page.goto(`/leader-dashboard.html#tasks/${id}/edit`);
+  const name = page.getByLabel('Task name', {exact: true}), save = page.getByRole('button', {name: 'Save changes'});
+  await name.fill('My version');
+  await api(page, `/tasks/${id}/`, 'PUT', {title: 'Newest version', expected_updated_at: updated_at});
+  await save.click();
+  await expect(page.locator('#form-error')).toContainText('Someone changed this task');
+  await page.getByRole('button', {name: 'Cancel'}).click();
+  await expect(page.locator('#panel-title')).toHaveText('Newest version');
+  await page.getByRole('link', {name: 'Edit', exact: true}).click();
+  await expect(name).toHaveValue('Newest version');
+  await name.fill('Saved at last');
+  // A task that has subtasks must keep one, or it could never be completed.
+  await page.getByRole('button', {name: 'Remove subtask'}).click();
+  await save.click();
+  await expect(page.locator('#form-error')).toHaveText('Add at least one subtask.');
+  await page.getByRole('button', {name: 'Add another subtask'}).click();
+  await page.locator('#form-subtasks [name=title]').fill('Another step');
+  await save.click();
+  await expect(page.locator('#panel-title')).toHaveText('Saved at last');
+});
+
+test('typed text is not lost or moved when another task is opened', async ({page}) => {
+  await login(page, 'leader');
+  const [a, b] = await page.evaluate(() => allTasks.slice(0, 2).map((x) => x.id));
+  await page.goto(`/leader-dashboard.html#tasks/${a}`);
+  await page.getByLabel('New subtask').fill('Only for the first task');
+  await page.goto(`/leader-dashboard.html#tasks/${b}`);
+  await expect(page.getByLabel('New subtask')).toHaveValue('');
+  await page.getByRole('link', {name: 'New task'}).click();
+  const name = page.getByLabel('Task name', {exact: true}), dialog = page.getByRole('alertdialog', {name: 'Discard what you typed?'});
+  await name.fill('Half typed');
+  await page.goto(`/leader-dashboard.html#tasks/${b}/edit`);
+  await page.evaluate(() => load()); // A refresh must not ask twice.
+  await dialog.getByRole('button', {name: 'Cancel'}).click();
+  await expect(page).toHaveURL(/#tasks\/new$/);
+  await expect(name).toHaveValue('Half typed');
+  await page.goto(`/leader-dashboard.html#tasks/${b}/edit`);
+  await dialog.getByRole('button', {name: 'Discard'}).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#form-heading')).toHaveText('Edit task');
+  await expect(name).not.toHaveValue('Half typed');
+});
+
+test('the login page and the wrong dashboard leave other tabs signed in', async ({page, context}) => {
+  await login(page, 'leader');
+  await page.goto('/leader-dashboard.html#tasks/new');
+  await page.getByLabel('Task name', {exact: true}).fill('Half typed');
+  const other = await context.newPage();
+  await other.goto('/');
+  await expect(other.locator('#form')).toBeVisible();
+  await other.goto('/member-dashboard.html');
+  await expect(other).toHaveURL(/leader-dashboard/);
+  await ready(other);
+  await expect(page.getByLabel('Task name', {exact: true})).toHaveValue('Half typed');
+  await expect(page).toHaveURL(/leader-dashboard/);
+});
+
+test('a refused logout says so instead of showing the login page', async ({page}) => {
+  await login(page, 'leader');
+  await page.route('**/api/auth/logout/', (route) => route.fulfill({status: 503, json: {}}));
+  await page.locator('#account summary').click();
+  await page.getByRole('button', {name: 'Log out'}).click();
+  await expect(page.locator('#toast')).toContainText('you are still logged in');
+  await page.unroute('**/api/auth/logout/');
+  await page.getByRole('button', {name: 'Log out'}).click();
+  await expect(page).toHaveURL(/index.html/);
 });
 
 test('member keeps equal task titles apart and logout removes credentials', async ({page, browser}) => {
@@ -139,8 +211,8 @@ test('member keeps equal task titles apart and logout removes credentials', asyn
   for (let index = 0; index < 2; index++) await api(leader, '/tasks/', 'POST', {title: 'Independent Equal Title', subtasks: [{title: `Group ${index}`, assigned_to: id}]});
   await leader.close();
   await login(page, 'member');
-  const assigned = await page.evaluate(() => call(`/tasks/user/${user.id}/subtasks/`));
-  const open = assigned.filter((x) => x.progress !== 'completed').length;
+  const open = await page.evaluate(async () => (await call(`/tasks/team/${user.team_code}/`)).flatMap((x) => x.subtasks).filter((x) => x.assigned_to === user.id && x.progress !== 'completed').length);
+  expect(open).toBeGreaterThan(20);
   await expect(page.locator('#work-list .job')).toHaveCount(open);
   await expect(page.locator('#work-list .job', {hasText: 'Independent Equal Title'})).toHaveCount(2);
   await page.locator('#account summary').click();
@@ -364,5 +436,15 @@ test('both sign-up pages send their own fields', async ({page}) => {
     const [request] = await Promise.all([page.waitForRequest(`**/api/auth/${endpoint}/`), page.getByRole('button', {name: button}).click()]);
     expect(request.postDataJSON()).toEqual({name: 'New Person', email: 'new-person@example.com', password: 'OceanWaves!2031', ...extra});
     await expect(page.locator('#done-title')).toHaveText('Request received');
+    await page.unroute(`**/api/auth/${endpoint}/`);
+    await page.route(`**/api/auth/${endpoint}/`, (route) => route.fulfill({status: 202, json: {}}));
+    await page.goto(url);
+    await page.getByLabel(label).fill(value);
+    await page.getByLabel('Full name').fill('New Person');
+    await page.getByLabel('Email', {exact: true}).fill('new-person@example.com');
+    await page.getByLabel('Password', {exact: true}).fill('OceanWaves!2031');
+    await page.getByRole('button', {name: button}).click();
+    // Someone who confirmed the address earlier gets no email.
+    await expect(page.locator('#done-text')).toContainText(url.includes('member') ? 'just wait for your team leader' : 'Open it to finish signing up.');
   }
 });

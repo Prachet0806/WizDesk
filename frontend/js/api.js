@@ -133,15 +133,23 @@
     return () => {stopped = true; clearTimeout(timer); timers.delete(timer);};
   }
   async function logout() {
-    try { await request('/api/auth/logout/', {method: 'POST', signal: AbortSignal.timeout(5000)}); }
-    finally {clearSession(); location.assign('/index.html');}
+    // Only the server can end the session, so the login page appears once it has.
+    const response = await request('/api/auth/logout/', {method: 'POST', signal: AbortSignal.timeout(5000)}).catch(() => null);
+    if (!response?.ok) throw new Error('Logging out did not work, so you are still logged in. Please try again.');
+    clearSession();
+    location.assign('/index.html');
   }
   async function initialize(role) {
     await request('/api/auth/csrf/');
     const response = await request('/api/auth/me/');
     if (!response.ok) throw new Error('Unable to load your account.');
     const user = await response.json();
-    if (user.role.toLowerCase() !== role) return expired();
+    const own = user.role.toLowerCase();
+    if (own !== role) {
+      if (own !== 'leader' && own !== 'member') return expired();
+      location.assign(`/${own}-dashboard.html`);
+      throw new Error('Opening your own dashboard…');
+    }
     localStorage.setItem('user', JSON.stringify(user));
     return user;
   }

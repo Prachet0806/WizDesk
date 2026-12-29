@@ -1,7 +1,6 @@
 asgiref==3.11.1
 dj-database-url==3.1.2
 Django==5.2.20
-django-cors-headers==4.9.0
 django-anymail[resend]==13.1
 djangorestframework==3.18.3
 djangorestframework_simplejwt==5.5.1

@@ -102,6 +102,8 @@ function drawPanel() {
   if (form) return openForm(task);
   if (!view) return;
   $('edit-link').href = `#tasks/${task.id}/edit`;
+  if (quickFor !== task.id) $('quick-title').value = '';
+  quickFor = task.id;
   $('quick-add').hidden = task.status === 'archived';
   fill($('task-head'), html`<h2 id="panel-title" tabindex="-1">${task.title}</h2>
     <div class="row small" style="margin-top: 8px">${chip(taskStatus(task))}<span>${PRIORITY[task.priority]}</span></div>
@@ -122,7 +124,7 @@ const personOptions = (x) => html`<option value="">No one yet</option>
   ${members.map((person) => html`<option value="${person.id}" ${person.id === x.assigned_to && html`selected`}>${person.name}</option>`)}`;
 
 /* ---- New and edit form. Once something is typed, refreshes leave it alone. ---- */
-let formFor = null, formTask = null, formTouched = false;
+let formFor = null, formTask = null, formTouched = false, quickFor = '';
 $('task-form').addEventListener('input', () => {formTouched = true;});
 const option = (value, label, current) => html`<option value="${value}" ${value === current && html`selected`}>${label}</option>`;
 const formRow = (x) => html`<div class="fields" role="group" aria-label="Subtask" data-id="${x.id || ''}">
@@ -137,6 +139,7 @@ const addRow = (x) => $('form-subtasks').insertAdjacentHTML('beforeend', piece(f
 function openForm(task) {
   const key = task ? task.id : 'new';
   if (formFor === key && (formTouched || formTask?.updated_at === task?.updated_at)) return;
+  if (formFor && formFor !== key && formTouched) return replaceForm();
   formFor = key;
   formTouched = false;
   formTask = task || null;
@@ -149,6 +152,18 @@ function openForm(task) {
   $('form-error').textContent = '';
   $('form-subtasks').replaceChildren();
   (task ? task.subtasks : [{title: ''}]).forEach(addRow);
+}
+// Another form was opened while this one still holds unsaved text.
+async function replaceForm() {
+  if ($('ask').open) return;
+  const back = formTask ? `#tasks/${formTask.id}/edit` : '#tasks/new';
+  if (!await ask('Discard what you typed?', `${formTask ? `Your changes to “${formTask.title}” are` : 'Your new task is'} not saved yet.`, 'Discard')) {
+    location.hash = back;
+    return;
+  }
+  formTouched = false;
+  draw();
+  $('form-title').focus();
 }
 function closeForm(goTo) {
   formFor = null;
@@ -171,7 +186,8 @@ function readForm() {
       ...(person !== (before?.assigned_to || null) && {assigned_to: person}),
     });
   }
-  if (!formTask && !subtasks.length) throw new Error('Add at least one subtask.');
+  // Tasks that never had subtasks can still be edited.
+  if (!subtasks.length && formTask?.subtasks.length !== 0) throw new Error('Add at least one subtask.');
   return {title, description: $('form-description').value, priority: $('form-priority').value, subtasks};
 }
 
@@ -245,7 +261,11 @@ Object.assign(actions, {
       closeForm(`#tasks/${task.id}`);
       keepTask(task);
       say(before ? 'Changes saved' : 'Task created');
-    } catch (error) {$('form-error').textContent = explain(error);}
+    } catch (error) {
+      const stale = error.refused === 409;
+      $('form-error').textContent = stale ? 'Someone changed this task while you were editing. Copy what you need, press Cancel, then open Edit again.' : explain(error);
+      if (stale) load().catch(() => {}); // So the next Edit starts from the newest version.
+    }
   },
   async deleteTask() {
     const task = formTask;

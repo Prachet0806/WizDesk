@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -130,10 +132,14 @@ def save_task(actor, values, task_id=None):
     task.save()
     task.subtasks.filter(pk__in=deleted).delete()
     current = task.subtasks.in_bulk([s["id"] for s in children if s.get("id")])
-    for data in children:
+    now = timezone.now()
+    for position, data in enumerate(children):
         data = dict(data)
         uid = data.pop("id", None)
-        child = current[uid] if uid else Subtask(task=task)
+        # Distinct times keep the typed order, even where the clock is coarse.
+        child = current[uid] if uid else Subtask(
+            task=task, created_at=now + timedelta(microseconds=position)
+        )
         for key, value in data.items():
             if key == "priority" and value is None:
                 continue

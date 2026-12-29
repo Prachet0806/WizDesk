@@ -13,7 +13,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.middleware.csrf import get_token
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Count, Q
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
@@ -189,6 +189,8 @@ class LivenessView(PublicView):
 
 
 class AuthConfigView(PublicView):
+    throttle_classes = []
+
     def get(self, request):
         return Response(
             {
@@ -241,12 +243,19 @@ class RegistrationView(PublicView):
                     .first()
                 )
                 if existing:
-                    # A member without a team may apply again. The password proves
-                    # ownership; the response never reveals whether it matched.
+                    # A member without a team, or rejected by another team, may
+                    # apply again. The password proves ownership; the response
+                    # never reveals whether it matched.
                     if (
                         self.role == User.Role.MEMBER
                         and existing.role == User.Role.MEMBER
-                        and existing.team_id is None
+                        and (
+                            existing.team_id is None
+                            or (
+                                existing.status == User.Status.REJECTED
+                                and existing.team_id != team.pk
+                            )
+                        )
                         and existing.is_active
                         and existing.check_password(data["password"])
                     ):
@@ -514,7 +523,7 @@ class EligibleTokenRefreshView(PublicView):
 class LogoutView(APIView):
     permission_classes = [permissions.AllowAny]
     authentication_classes = []
-    throttle_scope = "auth"
+    throttle_classes = []  # Nobody may be kept signed in by a busy shared address.
 
     def post(self, request):
         from .authentication import EligibleJWTAuthentication
@@ -573,22 +582,8 @@ class TeamAllMembersView(APIView):
     def get(self, request, team_code):
         if not request.user.team or request.user.team.code != team_code:
             return Response({"error": "Unauthorized"}, status=status.HTTP_403_FORBIDDEN)
-        qs = (
-            User.objects.select_related("team")
-            .filter(team__code=team_code, status=User.Status.APPROVED)
-            .annotate(
-                assigned_tasks=Count(
-                    "assigned_subtasks",
-                    filter=Q(assigned_subtasks__task__team=request.user.team),
-                ),
-                completed_tasks=Count(
-                    "assigned_subtasks",
-                    filter=Q(
-                        assigned_subtasks__task__team=request.user.team,
-                        assigned_subtasks__progress="completed",
-                    ),
-                ),
-            )
+        qs = User.objects.select_related("team").filter(
+            team__code=team_code, status=User.Status.APPROVED
         )
         return paginated(request, qs.order_by("date_joined", "pk"), UserSerializer)
 

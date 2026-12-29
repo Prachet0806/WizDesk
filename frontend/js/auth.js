@@ -10,7 +10,6 @@
   const uid = link.get('uid'), token = link.get('token'), fromEmail = !!(uid || token);
   if (fromEmail) history.replaceState(null, '', location.pathname);
   const newPassword = page === 'reset' && !!(uid && token);
-  if (page === 'login') localStorage.removeItem('user');
 
   async function post(path, body) {
     const response = await fetch(`/api/auth/${path}/`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
@@ -75,7 +74,7 @@
       if (!result.verificationSkipped) {
         $('resend-email').value = email;
         $('resend').hidden = false;
-        done('Check your email', 'If this address can be used, a link to confirm it is on its way. Open it to finish signing up.', false);
+        done('Check your email', `If this address can be used, a link to confirm it is on its way. Open it to finish signing up.${page === 'join' ? ' If you confirmed this address before, just wait for your team leader.' : ''}`, false);
       } else if (page === 'create') done('Request received', 'If your account was created, log in with the password you entered. Your team code is on the People screen.');
       else done('Request received', 'If your account was created, your team leader must approve you before you can log in.');
     } else if (newPassword) {

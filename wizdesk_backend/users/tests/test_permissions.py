@@ -70,7 +70,3 @@ class PermissionTests(TransactionTestCase):
             format="json",
         )
         self.assertEqual(r.status_code, 403)
-
-    def test_member_cannot_access_performance(self):
-        r = self.mc.get(f"/api/performance/team/{self.team.code}/")
-        self.assertEqual(r.status_code, 403)
